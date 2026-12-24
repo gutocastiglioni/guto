@@ -103,12 +103,16 @@ async function start() {
   renderer.compile(Combat.samples(), camera, scene); // sem isto o primeiro robô de cada tipo daria uma travada
 
   /** Pede o Pointer Lock; se o navegador recusar, o arrasto com o mouse continua girando a câmera. */
+  const lockRefused = () => {
+    if (!input.freeMouse) hud.hint('Mouse preso indisponível: arraste com o botão pressionado para olhar.');
+    input.freeMouse = true;
+  };
   const lockPointer = () => {
     try {
-      const req = renderer.domElement.requestPointerLock?.();
-      req?.catch?.(() => hud.hint('Mouse preso indisponível: arraste com o botão pressionado para olhar.'));
+      const req = renderer.domElement.requestPointerLock();
+      req?.catch?.(lockRefused);
     } catch {
-      hud.hint('Mouse preso indisponível: arraste com o botão pressionado para olhar.');
+      lockRefused();
     }
   };
   let paused = true;
@@ -138,7 +142,9 @@ async function start() {
   renderer.domElement.addEventListener('click', () => {
     if (!paused && !mobile && document.pointerLockElement !== renderer.domElement) lockPointer();
   });
+  document.addEventListener('pointerlockerror', lockRefused);
   document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement) input.freeMouse = false;
     if (!mobile && !document.pointerLockElement && !paused) setPaused(true);
   });
   window.addEventListener('keydown', (e) => {

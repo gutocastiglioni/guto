@@ -5,6 +5,9 @@ const LOOK_YAW = 2.8;
 const LOOK_PITCH = 1.8;
 // teclas dos golpes e de pegar/soltar
 const ACTION_KEYS = { KeyF: 'punch', KeyG: 'kick', KeyE: 'grab' };
+// botões do mouse: esquerdo soca, direito chuta
+const MOUSE_ACTIONS = { 0: 'punch', 2: 'kick' };
+const DRAG = 6; // px: acima disto o clique com o mouse solto foi para olhar, não para socar
 
 /**
  * Entrada unificada: teclado + mouse (Pointer Lock) no PC, joystick virtual e arrasto no toque,
@@ -27,6 +30,7 @@ export class Input {
     this.runLatched = false;
     this.ui = touchUi;
     this.enabled = false;
+    this.freeMouse = false; // o navegador recusou prender o mouse: arrastar olha, clicar bate
     this.readPad = createPadReader();
     this.pad = IDLE;
 
@@ -52,7 +56,35 @@ export class Input {
     window.addEventListener('blur', this.onBlur);
     document.addEventListener('mousemove', this.onMouseMove);
     surface.addEventListener('wheel', this.onWheel, { passive: false });
+    this.bindMouse(surface);
     this.bindTouch(surface);
+  }
+
+  /**
+   * Botões do mouse: esquerdo soca, direito chuta. O clique que só serve para prender o mouse não bate;
+   * com o mouse solto (prisão recusada), o esquerdo só soca se não foi arrasto.
+   * @param {HTMLElement} surface canvas do jogo
+   */
+  bindMouse(surface) {
+    let touching = false; // toque também gera eventos de mouse: ali quem bate são os botões da tela
+    let press = null; // clique esquerdo em andamento com o mouse solto
+    surface.addEventListener('pointerdown', (e) => { touching = e.pointerType === 'touch'; });
+    surface.addEventListener('contextmenu', (e) => e.preventDefault());
+    surface.addEventListener('mousedown', (e) => {
+      const action = MOUSE_ACTIONS[e.button];
+      if (!action || touching) return;
+      const locked = document.pointerLockElement === surface;
+      if (locked || (this.freeMouse && action === 'kick')) this.actions[action] = true;
+      else if (this.freeMouse) press = { x: e.clientX, y: e.clientY, dragged: false };
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG) press.dragged = true;
+    });
+    document.addEventListener('mouseup', (e) => {
+      if (e.button !== 0 || !press) return;
+      if (!press.dragged) this.actions.punch = true;
+      press = null;
+    });
   }
 
   /** Joystick à esquerda, arrasto para olhar no resto da tela, botões de pular/correr. */
