@@ -1,0 +1,244 @@
+/** A briga: ondas de robôs, golpes do Guto, golpes neles, HP, pontos e combo. */
+import * as THREE from 'three';
+import { lerpAngle } from '../player/math.js';
+import { ROSTER } from './roster.js';
+import { ZONES, entrance, progress } from './arena.js';
+import { Enemy } from './enemy.js';
+import { Sparks, Shots, Tag } from './effects.js';
+
+export const PLAYER_HP = 100;
+const HEAL = 35; // HP devolvido ao limpar uma área
+const ATTACKERS = 2; // quantos atacam ao mesmo tempo
+const COMBO_TIME = 2.4; // s para emendar o próximo golpe
+const SAFE = 0.7; // s sem levar outro golpe
+/** Golpes do Guto: dano, quanto o corpo do alvo pode estar além do punho/pé e se derruba. */
+const BLOWS = { soco: { damage: 14, slack: 0.22, frame: 4 }, chute: { damage: 22, slack: 0.22, frame: 5, heavy: true } };
+const AIM = 2.1; // até onde o golpe procura um alvo (m)
+const ITEM_HIT = { speed: 2.5, damage: 18 };
+
+export class Combat {
+  /**
+   * @param {{player: object, character: object, interaction: object, items: object, octree: object}} parts
+   * @param {(event: string, data?: object) => void} [notify] avisos para a tela
+   */
+  constructor({ player, character, interaction, items, octree }, notify = () => {}) {
+    Object.assign(this, { player, character, interaction, items, octree, notify });
+    this.root = new THREE.Group();
+    this.sparks = new Sparks();
+    this.shots = new Shots(octree);
+    this.root.add(this.sparks.mesh, this.shots.root);
+    this.enemies = [];
+    this.tags = new Map();
+    interaction.onStrike = (name, point, first) => this.swing(name, point, first);
+    this.reset();
+  }
+
+  /** Um robô de cada, para a placa de vídeo preparar tudo antes do jogo. */
+  static samples() {
+    const group = new THREE.Group();
+    for (const id of Object.keys(ROSTER)) group.add(new Enemy(id, { x: 0, z: 0 }, 0).rig.root);
+    return group;
+  }
+
+  /** Recomeça a briga do zero. */
+  reset() {
+    for (const enemy of [...this.enemies]) this.remove(enemy);
+    this.shots.clear();
+    this.sparks.clear();
+    Object.assign(this, { hp: PLAYER_HP, score: 0, combo: 0, comboTime: 0, safe: 0, zone: 0, group: -1, helped: false, pause: 0.9, freeze: 0, state: 'fight', over: 0 });
+    this.struck = new Set();
+    this.aimed = null;
+    this.notify('reset');
+  }
+
+  get alive() { return this.enemies.filter((e) => e.alive); }
+
+  get boss() { return this.enemies.find((e) => e.def.boss && e.alive) ?? null; }
+
+  /** Área limpa e a próxima ainda longe? Então falta andar. */
+  get marching() { return this.state === 'fight' && this.group === -1 && this.zone > 0; }
+
+  /** Velocidade do tempo: para um instante no impacto e desacelera no fim. */
+  get pace() { return this.freeze > 0 ? 0.06 : this.state === 'fight' ? 1 : 0.35; }
+
+  /** Um quadro. Chamar depois de `interaction.update` e antes da física do jogador. */
+  update(dt, real = dt) {
+    this.freeze = Math.max(0, this.freeze - real);
+    this.safe = Math.max(0, this.safe - dt);
+    if (this.combo && (this.comboTime -= dt) <= 0) this.combo = 0;
+    const { feet } = this.player;
+    if (this.state === 'fight') this.stage(dt, feet);
+    else if (this.over > 0 && (this.over -= real) <= 0) this.notify(this.state, { score: this.score });
+    this.aim(dt, feet);
+
+    const near = this.alive.filter((e) => e.wait <= 0 || ['windup', 'strike'].includes(e.state))
+      .sort((a, b) => Number(b.state !== 'chase') - Number(a.state !== 'chase') || a.pos.distanceToSquared(feet) - b.pos.distanceToSquared(feet)).slice(0, ATTACKERS);
+    const ctx = {
+      feet, octree: this.octree, crowd: this.enemies,
+      strike: (e) => this.hurt(e.def.damage, { x: Math.sin(e.yaw), z: Math.cos(e.yaw) }),
+      shoot: (e) => this.shoot(e, feet),
+    };
+    for (const enemy of [...this.enemies]) {
+      enemy.update(dt, { ...ctx, turn: this.state === 'fight' && near.includes(enemy) });
+      this.tags.get(enemy).update();
+      if (enemy.gone) this.remove(enemy);
+    }
+    this.shots.update(dt, (shot) => this.shotTouches(shot, feet), (at, color) => this.sparks.burst(at, 6, color));
+    this.thrown();
+    this.sparks.update(dt);
+  }
+
+  /** Anda com as ondas. */
+  stage(dt, feet) {
+    const zone = ZONES[this.zone];
+    if (!zone) return;
+    if (this.group >= 0 && zone.helpers && !this.helped && this.boss && this.boss.hp < this.boss.def.hp / 2) {
+      this.helped = true;
+      this.spawn(zone.helpers, feet);
+    }
+    if (this.alive.length) return;
+    if (this.group === -1 && progress(feet) < zone.from) return;
+    if ((this.pause -= dt) > 0) return;
+    this.group++;
+    if (this.group < zone.groups.length) {
+      if (this.group === 0) this.notify('zone', { title: zone.title, number: this.zone + 1, total: ZONES.length });
+      this.spawn(zone.groups[this.group], feet);
+      this.pause = 1;
+      return;
+    }
+    this.zone++;
+    this.group = -1;
+    this.pause = 0.4;
+    if (this.zone >= ZONES.length) return this.finish('win');
+    this.hp = Math.min(PLAYER_HP, this.hp + HEAL);
+    this.notify('clear');
+  }
+
+  /** Põe um grupo em campo. */
+  spawn(group, feet) {
+    group.forEach(([id, ahead], i) => {
+      const at = entrance(feet, ahead, i);
+      const enemy = new Enemy(id, at, Math.atan2(feet.x - at.x, feet.z - at.z));
+      const tag = new Tag(enemy);
+      this.enemies.push(enemy);
+      this.tags.set(enemy, tag);
+      this.root.add(enemy.rig.root, tag.sprite);
+    });
+  }
+
+  remove(enemy) {
+    enemy.rig.dispose();
+    this.tags.get(enemy)?.dispose();
+    this.tags.delete(enemy);
+    this.enemies.splice(this.enemies.indexOf(enemy), 1);
+  }
+
+  finish(state) {
+    this.state = state;
+    this.over = 1.5;
+  }
+
+  /** No começo de um golpe, vira o corpo para o robô mais à mão e encurta a distância. */
+  aim(dt, feet) {
+    const { action } = this.character;
+    if (!BLOWS[action.name]) { this.aimed = null; return; }
+    if (this.aimed === null) this.aimed = this.target(feet) ?? false;
+    const enemy = this.aimed;
+    if (!enemy || !enemy.alive || action.frame > 7 || action.back) return;
+    const dx = enemy.pos.x - feet.x, dz = enemy.pos.z - feet.z;
+    const d = Math.hypot(dx, dz) || 1;
+    if (d > AIM + 0.4) return; // saiu do alcance: o golpe não persegue
+    const k = 1 - Math.exp(-16 * dt);
+    this.player.facing = lerpAngle(this.player.facing, Math.atan2(dx, dz), k);
+    const go = (Math.max(0, d - enemy.def.radius - 0.55) / d) * k * 0.6;
+    this.player.nudge(dx * go, dz * go);
+  }
+
+  /** Robô mais perto dentro do alcance, preferindo o que está na frente. */
+  target(feet) {
+    const { facing } = this.player;
+    let best = null, least = Infinity;
+    for (const enemy of this.enemies) {
+      const dx = enemy.pos.x - feet.x, dz = enemy.pos.z - feet.z;
+      const d = Math.hypot(dx, dz);
+      if (!enemy.open || d > AIM) continue;
+      const cost = d - 0.8 * ((dx * Math.sin(facing) + dz * Math.cos(facing)) / (d || 1));
+      if (cost < least) { least = cost; best = enemy; }
+    }
+    return best;
+  }
+
+  /** O punho ou o pé está avançando: quem estiver no caminho leva, uma vez por golpe. */
+  swing(name, point, first) {
+    if (first) this.struck.clear();
+    const blow = BLOWS[name];
+    if (this.state !== 'fight' || this.character.action.frame < blow.frame) return;
+    const { feet, facing } = this.player;
+    const sin = Math.sin(facing), cos = Math.cos(facing);
+    const reach = (point.x - feet.x) * sin + (point.z - feet.z) * cos;
+    for (const enemy of this.enemies) {
+      if (this.struck.has(enemy)) continue;
+      const dx = enemy.pos.x - feet.x, dz = enemy.pos.z - feet.z;
+      const front = dx * sin + dz * cos, side = Math.abs(dx * cos - dz * sin);
+      if (front < 0 || front - enemy.def.radius > reach + blow.slack || side > enemy.def.radius + 0.28) continue;
+      if (Math.abs(enemy.pos.y - feet.y) > 1) continue;
+      this.struck.add(enemy);
+      this.land(enemy, blow.damage, { x: sin, z: cos }, blow.heavy || this.combo % 3 === 2, enemy.center());
+    }
+  }
+
+  /** Acerto confirmado num robô. */
+  land(enemy, damage, dir, heavy, at) {
+    if (!enemy.hit(damage, dir, heavy)) return;
+    this.combo++;
+    this.comboTime = COMBO_TIME;
+    this.freeze = heavy ? 0.085 : 0.05;
+    this.sparks.burst(at, enemy.alive ? 9 : 34, enemy.def.accent);
+    this.score += 10 * Math.min(5, this.combo);
+    if (!enemy.alive) this.score += enemy.def.points;
+  }
+
+  /** Bola, garrafa ou pedra chutada também machuca. */
+  thrown() {
+    for (const item of this.items.all) {
+      const { velocity: v, mesh } = item;
+      if (item.held || Math.hypot(v.x, v.z) < ITEM_HIT.speed) continue;
+      const enemy = this.enemies.find((e) => e.open && Math.hypot(e.pos.x - mesh.position.x, e.pos.z - mesh.position.z) < e.def.radius + item.r
+        && Math.abs(mesh.position.y - e.center().y) < e.height * 0.7);
+      if (!enemy) continue;
+      const speed = Math.hypot(v.x, v.z);
+      this.land(enemy, ITEM_HIT.damage, { x: v.x / speed, z: v.z / speed }, false, mesh.position);
+      v.x *= -0.3;
+      v.z *= -0.3;
+    }
+  }
+
+  shoot(enemy, feet) {
+    const from = enemy.center();
+    from.y -= 0.14;
+    this.shots.fire(from, new THREE.Vector3(feet.x, feet.y + 1.15, feet.z), enemy.def.accent, enemy.def.damage);
+  }
+
+  shotTouches({ mesh, v, damage }, feet) {
+    const { x, y, z } = mesh.position;
+    if (this.state !== 'fight' || Math.hypot(x - feet.x, z - feet.z) > 0.36 || y < feet.y || y > feet.y + 2) return false;
+    const L = Math.hypot(v.x, v.z) || 1;
+    this.hurt(damage, { x: v.x / L, z: v.z / L });
+    return true;
+  }
+
+  /** O Guto leva um golpe. */
+  hurt(damage, dir) {
+    if (this.safe > 0 || this.state !== 'fight') return;
+    this.hp = Math.max(0, this.hp - damage);
+    this.safe = SAFE;
+    this.combo = 0;
+    this.freeze = 0.05;
+    this.player.velocity.x += dir.x * 3.2;
+    this.player.velocity.z += dir.z * 3.2;
+    const { feet } = this.player;
+    this.sparks.burst(new THREE.Vector3(feet.x - dir.x * 0.25, feet.y + 1.2, feet.z - dir.z * 0.25), 7, '#ffd27a');
+    this.notify('hurt');
+    if (!this.hp) this.finish('lose');
+  }
+}

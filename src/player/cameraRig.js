@@ -1,0 +1,104 @@
+import * as THREE from 'three';
+import { BODY } from './character.js';
+
+/** Distância padrão (m): enquadra o corpo de 2 m dos pés à cabeça, inclusive correndo. */
+const DISTANCE = 3.66;
+/** Folga (m) entre a câmera e qualquer superfície: cobre os cantos do plano próximo da lente. */
+const CLEARANCE = 0.18;
+/** Na briga a câmera vai para o ombro (m para o lado e para cima), para o corpo não tapar quem está na frente. */
+const SHOULDER = { side: 0.62, up: 0.3 };
+/** Passo (m) da varredura: menor que a folga, para não pular telha fina nem muro. */
+const STEP = 0.12;
+
+/**
+ * Câmera em 3ª pessoa estilo GTA: orbita o personagem e encolhe quando bate em parede
+ * (essencial num beco de 2,6 m de largura).
+ */
+export class CameraRig {
+  /**
+   * @param {THREE.PerspectiveCamera} camera
+   * @param {import('three/examples/jsm/math/Octree.js').Octree[]} obstacles física e peças visíveis (cameraScenery.js)
+   * @param {number} yaw yaw inicial (rad)
+   */
+  constructor(camera, obstacles, yaw) {
+    this.camera = camera;
+    this.obstacles = obstacles;
+    this.yaw = yaw;
+    this.pitch = 0.12;
+    this.distance = DISTANCE;
+    this.current = DISTANCE;
+    this.probe = new THREE.Sphere(new THREE.Vector3(), CLEARANCE);
+    this.pivot = new THREE.Vector3();
+    this.fighting = false;
+    this.shoulder = 0; // 0 = atrás da cabeça, 1 = no ombro
+  }
+
+  /**
+   * Gira a câmera.
+   * @param {number} dx deslocamento horizontal (rad)
+   * @param {number} dy deslocamento vertical (rad)
+   */
+  rotate(dx, dy) {
+    this.yaw -= dx;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dy, -0.75, 1.1);
+  }
+
+  /** Aproxima/afasta (roda do mouse). */
+  zoom(delta) {
+    this.distance = THREE.MathUtils.clamp(this.distance + delta, 1.2, 7);
+  }
+
+  /** A lente cabe a `distance` metros da cabeça, na direção `back`? */
+  fits(back, distance) {
+    this.probe.center.copy(this.pivot).addScaledVector(back, distance);
+    return !this.obstacles.some((octree) => octree.sphereIntersect(this.probe));
+  }
+
+  /** Até onde a câmera recua sem encostar em nada: uma esfera anda da cabeça para trás. */
+  reach(back, limit) {
+    let free = 0;
+    while (free < limit) {
+      const next = Math.min(limit, free + STEP);
+      if (!this.fits(back, next)) {
+        let blocked = next;
+        for (let i = 0; i < 4; i++) {
+          const middle = (free + blocked) / 2;
+          if (this.fits(back, middle)) free = middle; else blocked = middle;
+        }
+        return free;
+      }
+      free = next;
+    }
+    return limit;
+  }
+
+  /** Desloca o centro da câmera para o ombro durante a briga; perto de parede, só até onde cabe. */
+  lean(dt) {
+    this.shoulder += (Number(this.fighting) - this.shoulder) * (1 - Math.exp(-4 * dt));
+    if (this.shoulder < 0.01) { this.shoulder = 0; return; }
+    const head = this.pivot.clone();
+    const way = new THREE.Vector3(Math.cos(this.yaw) * SHOULDER.side, SHOULDER.up, -Math.sin(this.yaw) * SHOULDER.side);
+    const far = way.length();
+    this.pivot.addScaledVector(way.normalize(), this.reach(way, far * this.shoulder));
+    if (!this.fits(way, 0)) this.pivot.copy(head);
+  }
+
+  /**
+   * Posiciona a câmera atrás do personagem, sem atravessar paredes.
+   * @param {THREE.Vector3} feet pés do personagem
+   * @param {number} dt segundos
+   * @returns {number} distância efetiva câmera–cabeça
+   */
+  update(feet, dt) {
+    this.pivot.set(feet.x, feet.y + BODY.height - 0.15, feet.z);
+    this.lean(dt);
+    const cp = Math.cos(this.pitch);
+    const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+    const want = this.reach(back, this.distance);
+    // encolhe na hora ao encostar, volta devagar
+    this.current = want < this.current ? want : this.current + (want - this.current) * Math.min(1, dt * 4);
+    this.camera.position.copy(this.pivot).addScaledVector(back, this.current);
+    this.camera.lookAt(this.pivot);
+    return this.current;
+  }
+}

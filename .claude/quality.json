@@ -1,0 +1,14 @@
+{
+  "$comment": "Comandos deste projeto. Hook (lista \"hook\") roda a cada turno com código alterado; o CI roda todos. Edite à vontade. Playwright ainda não instalado: e2e/responsive/headers removidos até existirem testes.",
+  "stack": [
+    "web:vite"
+  ],
+  "commands": {
+    "install": "npm ci --ignore-scripts",
+    "unit": "npm test",
+    "build": "npm run build"
+  },
+  "hook": [
+    "unit"
+  ]
+}

@@ -1,0 +1,28 @@
+
+# segredos e saídas de teste (fullstack-feature)
+.env
+.env.*
+!.env.example
+.env.e2e
+playwright-report/
+test-results/
+test/failures/
+
+# capturas de referência do Google Earth (uso local)
+data/
+node_modules/
+dist/
+
+# material de trabalho do personagem (fotos, intermediários, caminhos locais); só o GLB vai junto
+models/personagem/ref/
+models/personagem/base/
+models/personagem/work/
+models/personagem/prancha.jpg
+*.blend
+*.blend1
+__pycache__/
+
+# ligação local com a Vercel
+.vercel/
+.claude/settings.local.json
+.worktree-port

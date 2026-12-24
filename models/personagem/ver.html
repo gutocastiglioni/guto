@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Personagem — conferência do rig</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #c9cacb; font: 14px system-ui, sans-serif; }
+    canvas { display: block; }
+    nav { position: fixed; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+    button { border: 0; border-radius: 8px; padding: 9px 14px; background: #fff; cursor: pointer; }
+    button[aria-pressed="true"] { background: #1f2933; color: #fff; }
+    output { position: fixed; top: 8px; left: 8px; background: #fffc; padding: 6px 10px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <output id="info">carregando…</output>
+  <nav>
+    <button data-pose="t" aria-pressed="true">Pose T</button>
+    <button data-pose="andar" aria-pressed="false">Andar</button>
+    <button data-pose="maos" aria-pressed="false">Mãos</button>
+    <button data-pose="rosto" aria-pressed="false">Rosto</button>
+    <button data-pose="vento" aria-pressed="false">Cabelo e roupa</button>
+    <button id="ossos" aria-pressed="false">Mostrar ossos</button>
+  </nav>
+  <script type="module" src="./ver.js"></script>
+</body>
+</html>
