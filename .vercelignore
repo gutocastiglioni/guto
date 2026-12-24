@@ -1,0 +1,12 @@
+# só o que o build usa sobe para a Vercel
+/*
+!/index.html
+!/package.json
+!/package-lock.json
+!/vercel.json
+!/src
+!/models
+/models/robos
+/models/personagem/*
+!/models/personagem/personagem.glb
+!/models/personagem/animacoes.glb

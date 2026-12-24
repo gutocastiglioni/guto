@@ -26,3 +26,5 @@ __pycache__/
 .vercel/
 .claude/settings.local.json
 .worktree-port
+
+.vercel
