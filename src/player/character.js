@@ -56,6 +56,7 @@ export class Character {
     this.walk = cycle('andar');
     this.run = cycle('correr');
     this.action = new ActionPlayer(clips, this.bones);
+    this.limbs = ['head', 'hand_L', 'hand_R', 'toe_L', 'toe_R'].map((name) => this.bones.get(name).node);
     this.guard = new Guard(cycle('guarda'));
     this.alert = false; // inimigo por perto: sem gestos
     this.hand = this.bones.get('hand_R');

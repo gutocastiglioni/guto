@@ -22,6 +22,7 @@ Beat 'em up web em 3ª pessoa contra robôs que parodiam IAs famosas, num beco d
   parado e gestos, `clips.js` = andar e correr do GLB no ritmo do corpo, `actions.js` = golpes, esquiva e reações (trechos dos clipes, ritmo), `combos.js` = sequências,
   `guard.js` = guarda e passo de lado, `reel.js` = levar dano, ser arremessado e desmaiar,
   `legs.js` = leva o pé ao piso e ao item no chute, `cameraScenery.js` = telhas, beirais e postes que a câmera não atravessa,
+  `framing.js` = mira, lente e desvio que mantêm o corpo na tela em qualquer proporção,
   `interaction.js` = botões → golpes e itens, `items.js` = bola, garrafa e pedra com física, `character.js` = aplica nos ossos,
   `loadCharacter.js` = carrega o GLB), controlador físico, câmera com colisão, funções puras de movimento.
 - `src/combat/` — a briga: `roster.js` (elenco, HP, dano: mexer aqui para balancear ou criar inimigo), `arena.js` (ondas `ZONES`,
