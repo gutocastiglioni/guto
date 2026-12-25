@@ -37,11 +37,10 @@ const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 1
 const wide = Math.max(2.6, ids.length * gap + 0.4);
 camera.position.set(0, 1.3, Math.max(4.6, wide / camera.aspect / 0.52));
 camera.lookAt(0, 0.95, 0);
-const fall = state === 'dead' || state === 'down' ? 1 : 0;
 window.__robos = { rigs, renderer };
 const step = () => {
   for (const rig of rigs) {
-    rig.animate(1 / 60, { state, k, ahead: speed, aside: 0, fight: q.has('fight'), fall });
+    rig.animate(1 / 60, { state, k, ahead: speed, aside: 0, fight: q.has('fight') });
     rig.lights({ warn: state === 'windup' || state === 'strike', off: state === 'dead', flash: 0 });
   }
 };
