@@ -16,7 +16,7 @@ beforeAll(async () => {
   vi.stubGlobal('document', Object.assign(new EventTarget(), { pointerLockElement: null }));
   vi.stubGlobal('HTMLButtonElement', class {});
   ({ Input } = await import('../src/input/input.js'));
-  const ui = { stick: el(), knob: el(), jump: el(), run: el(), punch: el(), kick: el(), grab: el() };
+  const ui = { stick: el(), knob: el(), jump: el(), run: el(), punch: el(), kick: el(), dodge: el(), grab: el() };
   input = new Input(el(), ui);
   input.ui = ui;
   input.readPad = createPadReader(() => [current]);

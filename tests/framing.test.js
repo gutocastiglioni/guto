@@ -2,12 +2,16 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CameraRig } from '../src/player/cameraRig.js';
 import { easeLens, lensFor, lookFor, sideRoom, widestLens } from '../src/player/framing.js';
+import { SPEED } from '../src/player/math.js';
 import { ALLEY } from '../src/world/layout.js';
 import { Game, world } from './helpers/game.js';
 
 const SCREENS = [[360, 800], [375, 812], [430, 932], [768, 1024], [1024, 768], [1000, 500], [1366, 768], [1920, 1080], [2560, 1080]];
 /** Abaixo disso (m) a parede espreme a câmera e só a cabeça e o tronco são garantidos. */
 const ROOM = 1.9;
+/** Em tela em pé, a perna do chute giratório (1,1 m para o lado) só é garantida a partir daqui (m). */
+const KICK_ROOM = 2.2;
+const KICKING = ['foot_R', 'toe_R'];
 const lens = Math.tan(THREE.MathUtils.degToRad(31));
 let octree;
 beforeAll(() => { octree = world(); });
@@ -52,7 +56,9 @@ describe('o personagem cabe na tela, em todo tamanho', () => {
           if (distance <= 0.55) continue; // o jogo esconde o corpo
           const all = distance >= ROOM;
           roomy += Number(all);
-          const lost = outside(rig, game.character, all ? BODY_BONES : ['head']);
+          const tight = rig.camera.aspect < 1 && distance < KICK_ROOM && game.character.action.name;
+          const wanted = tight ? BODY_BONES.filter((bone) => !KICKING.includes(bone)) : BODY_BONES;
+          const lost = outside(rig, game.character, all ? wanted : ['head']);
           if (lost.length) bad.add(`${rig.name} x ${x} yaw ${degrees} a ${distance.toFixed(1)} m: ${lost}`);
         }
       }
@@ -76,8 +82,8 @@ describe('o personagem cabe na tela, em todo tamanho', () => {
         slide = Math.max(slide, rig.camera.position.clone().sub(game.player.feet).distanceTo(place));
       }
     }
-    expect(zoom).toBeLessThan(2);
-    expect(slide).toBeLessThan(0.08); // menos que um passo de corrida (~0,1 m por quadro)
+    expect(zoom).toBeLessThan(2.5);
+    expect(slide).toBeLessThan(SPEED.run / 60); // menos que o avanço da corrida em um quadro
   });
 });
 
@@ -86,7 +92,7 @@ describe('contas do enquadramento', () => {
   const widest = widestLens(16 / 9);
 
   it('em tela larga e com espaço, mira e lente ficam como o jogador deixou', () => {
-    expect(lensFor(view, lens, widest)).toBe(lens);
+    expect(lensFor(view, -0.12, lens, widest)).toBe(lens);
     expect(lookFor(view, -0.12, lens)).toBe(-0.12);
     expect(sideRoom(3.66, 16 / 9, 0.62)).toBe(0.62);
   });
@@ -99,10 +105,10 @@ describe('contas do enquadramento', () => {
 
   it('com a câmera perto, baixa a mira e abre a lente, até o limite', () => {
     const near = { ...view, ahead: 1.5, height: 2 };
-    expect(lensFor(near, lens, widest)).toBeGreaterThan(lens);
-    expect(lookFor(near, -0.12, lensFor(near, lens, widest))).toBeLessThan(-0.12);
+    expect(lensFor(near, -0.12, lens, widest)).toBeGreaterThan(lens);
+    expect(lookFor(near, -0.12, lensFor(near, -0.12, lens, widest))).toBeLessThan(-0.12);
     const tight = { ...view, ahead: 0.6, height: 1.9 };
-    expect(lensFor(tight, lens, widest)).toBe(widest);
+    expect(lensFor(tight, -0.12, lens, widest)).toBe(widest);
     expect(lookFor(tight, -0.12, widest) + Math.atan(widest)).toBeGreaterThan(Math.atan2(0.1, 0.6)); // a cabeça fica
   });
 

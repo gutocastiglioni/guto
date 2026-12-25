@@ -7,7 +7,7 @@ Beat 'em up web em 3ª pessoa contra robôs que parodiam IAs famosas, num beco d
 - Vite + three.js (JavaScript puro, sem backend, sem banco, sem login, sem dados pessoais).
 - Física: `Octree` + `Capsule` de `three/examples/jsm/math` (colisores simples separados do visual).
 - Cenário procedural (texturas em canvas). Assets: o personagem riggado em `models/personagem/personagem.glb`
-  e as animações prontas dele em `animacoes.glb` (Tripo, passadas para o esqueleto por `tools/anim.py`)
+  e as animações prontas dele em `animacoes.glb` (Tripo, passadas para o esqueleto por `tools/anim.py`; a levantada é de `tools/levantar.py`)
   (refazer com `bash models/personagem/tools/gerar.sh`; conferir poses em `/models/personagem/ver.html`).
 
 ## Mapa do código
@@ -19,7 +19,8 @@ Beat 'em up web em 3ª pessoa contra robôs que parodiam IAs famosas, num beco d
 - `src/world/scenery.js` — piso do beco, chão da quadra, avenida (calçadas, meio-fio, pista), paredes invisíveis.
 - `src/world/surroundings.js` — bairro, árvores e mato, fios, serras e Mestre Álvaro.
 - `src/player/` — personagem (2 m; `pose.js` = passada, pulo e inércia, `idle.js` = vida
-  parado e gestos, `clips.js` = andar e correr do GLB no ritmo do corpo, `actions.js` = soco, chute e pegar,
+  parado e gestos, `clips.js` = andar e correr do GLB no ritmo do corpo, `actions.js` = golpes, esquiva e reações (trechos dos clipes, ritmo), `combos.js` = sequências,
+  `guard.js` = guarda e passo de lado, `reel.js` = levar dano, ser arremessado e desmaiar,
   `legs.js` = leva o pé ao piso e ao item no chute, `cameraScenery.js` = telhas, beirais e postes que a câmera não atravessa,
   `framing.js` = mira, lente e desvio que mantêm o corpo na tela em qualquer proporção,
   `interaction.js` = botões → golpes e itens, `items.js` = bola, garrafa e pedra com física, `character.js` = aplica nos ossos,

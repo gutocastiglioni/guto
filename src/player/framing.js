@@ -5,6 +5,8 @@ import { BODY } from './character.js';
 const FILL = 0.92;
 /** Espaço (m) que o corpo parado ocupa: `wide` para os lados e `near` na direção da lente. */
 export const STILL = { wide: 0.5, near: 0.3 };
+/** Meia largura (m) da cabeça, com o cabelo. */
+const HEAD = 0.14;
 /** Lente (tangente da meia abertura vertical) aceita para manter a câmera no ombro em tela estreita: 72°. */
 const SHOULDER_LENS = Math.tan((36 * Math.PI) / 180);
 
@@ -30,8 +32,8 @@ export function sideRoom(distance, aspect, most, reach = STILL) {
 }
 
 /** Direção vertical (rad) do topo da cabeça e do pé mais próximo, vistos da lente. */
-const ends = ({ ahead, height, reach = STILL }) => ({
-  top: Math.atan2(BODY.height - height, Math.max(0.05, ahead)),
+const ends = ({ ahead, height, tall = BODY.height, reach = STILL }) => ({
+  top: Math.atan2(tall - height, Math.max(0.05, ahead)),
   feet: Math.atan2(-height, Math.max(0.05, ahead - reach.near)),
 });
 
@@ -42,18 +44,22 @@ const ends = ({ ahead, height, reach = STILL }) => ({
  * @param {number} view.height altura (m) da lente acima dos pés
  * @param {number} view.side desvio lateral (m) da lente em relação ao corpo
  * @param {number} view.aspect largura ÷ altura da tela
+ * @param {number} [view.tall] altura (m) do corpo: em pé ou deitado
  * @param {{wide: number, near: number}} [view.reach] espaço que o corpo ocupa agora
+ * @param {number} look inclinação da mira (rad, positivo = para cima)
  * @param {number} normal lente normal (tangente da meia abertura vertical)
  * @param {number} widest lente mais aberta permitida
  * @returns {number} tangente da meia abertura vertical
  */
-export function lensFor(view, normal, widest) {
-  const { ahead, height, side, aspect, reach = STILL } = view;
+export function lensFor(view, look, normal, widest) {
+  const { ahead, height, side, aspect, tall = BODY.height, reach = STILL } = view;
   const { top, feet } = ends(view);
-  const depth = Math.max(0.05, Math.hypot(ahead, height - BODY.height) - reach.near);
+  // a parte do corpo mais perto da lente: a cabeça olhando para baixo, os pés olhando para cima
+  const lowest = Math.min((tall - height) * Math.sin(look), -height * Math.sin(look));
+  const depth = Math.max(0.05, Math.max(0.05, ahead - reach.near) * Math.cos(look) + lowest);
   const wide = (Math.abs(side) + reach.wide) / (depth * FILL * aspect);
-  const tall = Math.tan((top - feet) / 2) / FILL;
-  return clamp(Math.max(wide, tall), normal, Math.max(normal, widest));
+  const long = Math.tan((top - feet) / 2) / FILL;
+  return clamp(Math.max(wide, long), normal, Math.max(normal, widest));
 }
 
 /**
@@ -83,4 +89,18 @@ export function easeLens(now, want, closer, dt) {
   if (want <= now) return now + (want - now) * (1 - Math.exp(-3 * dt));
   const jumped = Math.min(want, now * Math.max(1, closer));
   return jumped + (want - jumped) * (1 - Math.exp(-10 * dt));
+}
+
+/**
+ * Quanto virar a câmera para a cabeça caber na lateral; 0 quando já cabe.
+ * @param {number} right quanto (m) a cabeça está à direita da câmera
+ * @param {number} front distância horizontal (m) à frente
+ * @param {number} depth distância (m) ao longo da mira
+ * @param {number} lens tangente da meia abertura horizontal
+ * @returns {number} giro (rad), positivo = para a direita
+ */
+export function turnFor(right, front, depth, lens) {
+  const room = Math.max(0, Math.max(0.05, depth) * lens * FILL - HEAD);
+  if (Math.abs(right) <= room) return 0;
+  return Math.sign(right) * (Math.atan2(Math.abs(right), front) - Math.atan2(room, front));
 }

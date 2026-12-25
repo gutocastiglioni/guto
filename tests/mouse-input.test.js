@@ -15,7 +15,7 @@ beforeEach(async () => {
   vi.stubGlobal('HTMLButtonElement', class {});
   const { Input } = await import('../src/input/input.js');
   surface = el();
-  input = new Input(surface, { stick: el(), knob: el(), jump: el(), run: el(), punch: el(), kick: el(), grab: el() });
+  input = new Input(surface, { stick: el(), knob: el(), jump: el(), run: el(), punch: el(), kick: el(), dodge: el(), grab: el() });
 });
 afterEach(() => vi.unstubAllGlobals());
 const lock = () => { document.pointerLockElement = surface; };

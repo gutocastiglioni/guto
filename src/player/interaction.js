@@ -1,6 +1,8 @@
-/** Soco, chute e itens: decide o que o corpo faz a cada quadro a partir dos botões apertados. */
+/** Golpes, esquiva, reações a dano e itens: decide o que o corpo faz a cada quadro a partir dos botões apertados. */
 import * as THREE from 'three';
 import { ACTIONS } from './actions.js';
+import { Combo } from './combos.js';
+import { Reel } from './reel.js';
 import { lerpAngle } from './math.js';
 
 const smooth = (t) => THREE.MathUtils.smoothstep(t, 0, 1);
@@ -10,6 +12,8 @@ export const GRAB = { ahead: 0.35, left: -0.11 };
 const REACH = Math.hypot(GRAB.ahead, GRAB.left);
 const RANGE = 1.7; // até onde um item pode ser pego (m); mais longe que o braço, ele anda até lá
 const KICK = { near: 0.45, far: 0.72, right: 0.2, touch: 0.1 }; // distância à frente e à direita em que o pé pega o item (m)
+const DODGE = { speed: 10.5, seconds: 0.3 }; // arranque da esquiva, que freia até parar: ~1,6 m
+const LEAP = { speed: 7.5, up: 3, rising: 1.2, from: 4 }; // voadora: impulso à frente e para cima (m/s) e corrida mínima para ela
 const HAND = 0.05; // raio da mão e do pé contra a parede (m)
 
 export class Interaction {
@@ -29,6 +33,12 @@ export class Interaction {
     this.goal = null; // item na mira do chute
     this.probe = new THREE.Sphere(new THREE.Vector3(), HAND);
     this.point = new THREE.Vector3();
+    this.combo = new Combo();
+    this.reel = new Reel({ player, character, octree });
+    this.blows = 0; // golpes começados: quem mira sabe que é outro
+    this.heading = null; // para onde o direcional aponta (rad), ou `null`
+    this.dash = null; // esquiva em andamento: { x, z, t }
+    this.onDodge = null; // a esquiva começou (combat.js: não leva golpe)
     this.onStrike = null; // (golpe, ponto do punho ou do pé, primeiro quadro) → acerto em inimigos
     this.last = null; // onde o punho ou o pé estava no quadro anterior
   }
@@ -36,9 +46,27 @@ export class Interaction {
   /** Larga tudo e volta os itens ao lugar (voltar ao início). */
   reset() {
     this.held = null;
+    this.interrupt();
+    this.items.reset();
+  }
+
+  /** Esquece o que estava fazendo. */
+  interrupt() {
     this.target = null;
     this.goal = null;
-    this.items.reset();
+    this.dash = null;
+    this.combo.reset();
+  }
+
+  /**
+   * Leva um golpe: o corpo reage e larga o que estava fazendo.
+   * @param {'light'|'stagger'|'launch'|'faint'} kind força da reação
+   * @param {{x: number, z: number}} dir para onde o golpe empurra
+   */
+  hurt(kind, dir) {
+    this.interrupt();
+    if (this.held && (kind === 'launch' || kind === 'faint')) this.drop();
+    this.reel.start(kind, dir);
   }
 
   /** Item ao alcance, para a dica na tela; `null` com a mão ocupada. */
@@ -50,20 +78,20 @@ export class Interaction {
    * Um quadro: começa e conduz os movimentos. Chamar antes da física do jogador.
    * @param {number} dt segundos
    * @param {{x:number, z:number, mag:number}} move direção pedida
-   * @param {{punch?: boolean, kick?: boolean, grab?: boolean}} wants botões recém-apertados
+   * @param {{punch?: boolean, kick?: boolean, dodge?: boolean, grab?: boolean}} wants botões recém-apertados
    * @returns {{x:number, z:number, mag:number}} direção que vale neste quadro
    */
   update(dt, move, wants) {
     const { action } = this.character;
     this.character.swing = null;
-    if (!action.name && this.player.onFloor) {
-      if (wants.punch || wants.kick) {
-        this.target = null;
-        this.kicked = false;
-        this.last = null;
-        action.start(wants.punch ? 'soco' : 'chute');
-        this.goal = wants.punch ? null : this.kickable();
-      } else if (wants.grab) this.grab();
+    this.heading = move.mag > 0.2 ? Math.atan2(move.x, move.z) : null;
+    this.combo.update(dt, wants, action.blow);
+    if (action.aloft) this.fly(dt);
+    if (!this.player.onFloor && !action.name && this.combo.button === 'kick') this.begin();
+    else if (action.ready && this.player.onFloor) {
+      if (this.combo.button) this.begin();
+      else if (action.name && this.heading !== null) action.release();
+      else if (!action.name && wants.grab) this.grab();
     }
     if (this.target && !action.name) return this.approach(dt, move);
     if (!action.name) return move;
@@ -71,10 +99,66 @@ export class Interaction {
     const { feet, facing } = this.player;
     const { x, z } = action.step(dt).multiplyScalar(this.character.size);
     if (x || z) this.player.nudge(x * Math.cos(facing) + z * Math.sin(facing), z * Math.cos(facing) - x * Math.sin(facing));
+    this.reel.update(dt);
+    if (this.dash) this.slide(dt);
     if (action.name === 'chute' && this.goal) this.aim(dt);
     if (action.name === 'pegar') this.pick(dt);
     else if (action.striking) this.strike(feet, facing);
     return action.leading ? STILL : move;
+  }
+
+  /** Tira o próximo golpe ou a esquiva da fila. */
+  begin() {
+    const { player, character: { action } } = this;
+    const running = !action.name && player.speed > LEAP.from;
+    let name = this.combo.take();
+    this.target = null;
+    this.dash = null;
+    if (name === 'chute' && (!player.onFloor || (running && !this.kickable()))) name = this.combo.last = 'voadora';
+    if (name) {
+      this.kicked = false;
+      this.last = null;
+      this.blows++;
+      action.start(name);
+      this.goal = name === 'chute' ? this.kickable() : null;
+      if (name === 'voadora') this.leap();
+      return;
+    }
+    // sem direção, recua
+    const to = this.heading ?? player.facing + Math.PI;
+    this.dash = { x: Math.sin(to), z: Math.cos(to), t: 0 };
+    action.start(Math.sin(to - player.facing) >= 0 ? 'esquiva' : 'esquiva_d'); // o tronco sai para o mesmo lado
+    this.onDodge?.();
+  }
+
+  /** Salto da voadora, para onde o direcional aponta (ou para a frente). */
+  leap() {
+    const { player } = this;
+    if (this.heading !== null) player.facing = this.heading;
+    player.velocity.y = player.onFloor ? LEAP.up : Math.max(player.velocity.y, LEAP.rising);
+    player.velocity.x = Math.sin(player.facing) * LEAP.speed;
+    player.velocity.z = Math.cos(player.facing) * LEAP.speed;
+    player.onFloor = false;
+    this.flown = 0;
+  }
+
+  /** Voando: segue a mira; ao pousar, solta o movimento. */
+  fly(dt) {
+    const { player } = this;
+    this.flown += dt;
+    if (player.onFloor && this.flown > 0.12) { this.character.action.release(); return; }
+    const { speed } = player;
+    player.velocity.x = Math.sin(player.facing) * speed;
+    player.velocity.z = Math.cos(player.facing) * speed;
+  }
+
+  /** Passo da esquiva: arranca forte e freia. */
+  slide(dt) {
+    const { dash } = this;
+    const step = DODGE.speed * Math.max(0, 1 - dash.t / DODGE.seconds) * Math.min(dt, DODGE.seconds - dash.t);
+    dash.t += dt;
+    if (dash.t >= DODGE.seconds) this.dash = null;
+    if (step > 0) this.player.nudge(dash.x * step, dash.z * step);
   }
 
   /** Botão de pegar: solta o que tem na mão ou vai buscar o item mais perto. */
@@ -189,7 +273,7 @@ export class Interaction {
       const dx = p.x - player.feet.x, dz = p.z - player.feet.z;
       const d = Math.hypot(dx, dz) || 1;
       const ahead = THREE.MathUtils.clamp(d, KICK.near, KICK.far);
-      const k = 1 - Math.exp(-14 * dt);
+      const k = 1 - Math.exp(-28 * dt);
       player.facing = lerpAngle(player.facing, Math.atan2(dx, dz) + Math.asin(Math.min(1, KICK.right / Math.max(d, KICK.near))), k);
       const go = ((d - ahead) / d) * k;
       player.nudge(dx * go, dz * go);

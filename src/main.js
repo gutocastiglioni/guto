@@ -11,6 +11,7 @@ import { Interaction } from './player/interaction.js';
 import { headingToYaw, moveVector } from './player/math.js';
 import { Input } from './input/input.js';
 import { createHud } from './ui/hud.js';
+import { floorAt } from './combat/arena.js';
 import { Combat } from './combat/combat.js';
 import { createCombatHud } from './ui/combatHud.js';
 import { createScoreBoard } from './ui/scoreBoard.js';
@@ -80,7 +81,7 @@ async function start() {
     return;
   }
   scene.add(character.root);
-  character.ground = groundAt;
+  character.ground = floorAt;
   const player = new PlayerController(octree, spawn, yaw + Math.PI);
   const rig = new CameraRig(camera, [octree, opaque], yaw, character.limbs);
   const input = new Input(renderer.domElement, hud.touch);
@@ -133,7 +134,7 @@ async function start() {
   hud.onPlay(() => resume(true));
   hud.onReset(respawn);
   // no celular a lista de teclas fica escondida: os botões vão na própria mensagem
-  const padHelp = mobile ? 'A pula, X soca, B chuta, LB pega, RT corre, Start pausa. ' : '';
+  const padHelp = mobile ? 'A pula, X soca, B chuta, RB esquiva, LB pega, RT corre, Start pausa. ' : '';
   window.addEventListener('gamepadconnected', () => hud.hint(paused ? `Controle conectado. ${padHelp}Aperte A para jogar.` : 'Controle conectado.'));
   window.addEventListener('gamepaddisconnected', () => hud.hint('Controle desconectado.'));
   const btnPause = document.getElementById('btnPause');
@@ -187,12 +188,14 @@ async function start() {
     const feet = player.feet;
     character.root.position.copy(feet);
     character.root.rotation.y = player.facing;
+    character.guard.course = player.course;
     character.holding = Boolean(interaction.held);
     character.cramped = player.speed < 0.1 && crampedAt(octree, feet);
     character.animate(paused ? 0 : dt, paused ? 0 : player.speed, player.onFloor, player.velocity.y);
     interaction.carry(paused ? 0 : dt);
     hud.offer(interaction.offer, interaction.held, input.pad.connected);
     rig.fighting = combat.alive.some((e) => e.pos.distanceTo(feet) < 9);
+    rig.fallen = character.action.down;
     const dist = rig.update(feet, real);
     character.root.visible = dist > 0.55;
 
