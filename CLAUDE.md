@@ -24,9 +24,10 @@ Beat 'em up web em 3ª pessoa contra robôs que parodiam IAs famosas, num beco d
   `interaction.js` = botões → golpes e itens, `items.js` = bola, garrafa e pedra com física, `character.js` = aplica nos ossos,
   `loadCharacter.js` = carrega o GLB), controlador físico, câmera com colisão, funções puras de movimento.
 - `src/combat/` — a briga: `roster.js` (elenco, HP, dano: mexer aqui para balancear ou criar inimigo), `arena.js` (ondas `ZONES`,
-  caminho e piso), `enemy.js` (estados de cada robô), `combat.js` (golpes, HP, combo, pontos), `parts.js` (peças e pernas) e os corpos
-  `humanoid.js`, `dog.js`, `drone.js`; `effects.js` = faíscas, tiros e nomes. Tela em `src/ui/combatHud.js`.
-  Conferir em dev: `/models/robos/ver.html` (poses) e `models/robos/drive.js` (joga sozinho quadro a quadro).
+  caminho e piso), `enemy.js` (estados de cada robô), `combat.js` (golpes, HP, combo, pontos), `parts.js` (peças e pernas), `rig.js` (molas
+  que cedem ao golpe, placas que soltam, corpo mole), `physics.js` (pontos e hastes: queda, quique, parede), `debris.js` (peças no chão)
+  e os corpos `humanoid.js`, `dog.js`, `drone.js`; `effects.js` = faíscas, fumaça, tiros e nomes. O que quebra e quando: `BREAKS` em `enemy.js`. Tela em `src/ui/combatHud.js`.
+  Conferir em dev: `/models/robos/ver.html` (poses), `/models/robos/golpe.html` (tira de quadros de um golpe) e `models/robos/drive.js` (joga sozinho quadro a quadro).
 - `src/score/highscores.js` — 10 melhores no `localStorage`; `src/ui/scoreBoard.js` = lista e iniciais no cartão.
 - `src/input/` — `input.js` (teclado, mouse com Pointer Lock e fallback de arrasto, joystick de toque) e
   `gamepad.js` (controle físico).
