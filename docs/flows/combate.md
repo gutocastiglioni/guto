@@ -16,7 +16,15 @@ Tela única. Sem rede e sem cadastro; só o placar (3 iniciais e pontos) fica gr
 
 ## Critérios de aceite (`tests/combat.test.js`)
 - Todas as ondas dão para vencer; nenhum robô sai da área nem fica preso; no máximo dois atacam por vez; todo o elenco aparece.
-- Soco e chute acertam uma vez por golpe, só quem está na frente e ao alcance; o chute e o terceiro golpe seguido derrubam.
+- Soco e chute acertam uma vez por golpe, só quem está na frente e ao alcance; o último golpe de cada sequência derruba.
+- Briga (`tests/brawl.test.js`; tabelas em `src/player/combos.js`, `actions.js` e `BLOWS` de `combat.js`):
+  - o soco acerta em até 0,2 s do botão e o chute em até 0,25 s; o golpe seguinte sai a cada ~0,3 s;
+  - soco-soco-soco = esquerda, direita, gancho; soco e chute = circular; chute-chute = giratório; chute correndo ou no pulo = voadora (~3 m);
+  - o golpe investe até o robô para onde o direcional aponta;
+  - esquiva (Q, RB, botão na tela): ~1,6 m para onde o direcional aponta (parado, recua), 0,34 s sem levar golpe, corta o fim do golpe;
+  - robô a menos de 4,2 m: guarda levantada, de frente para ele, andando de lado e para trás;
+  - dano: robô comum e tiro sacodem, cão faz cambalear, Grokão, chefe e o terceiro golpe seguido arremessam (cai, levanta, não apanha caído);
+    HP zerado desmaia antes do cartão; arremessado larga o item da mão e não entra na parede.
 - Todo ataque é avisado por olhos vermelhos; depois de levar um golpe, Guto tem 0,7 s sem levar outro.
 - O tiro do drone para na parede; depois de atirar, ele desce ao alcance do braço.
 - Item chutado num robô machuca.

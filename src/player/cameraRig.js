@@ -7,6 +7,8 @@ const DISTANCE = 3.66;
 const CLEARANCE = 0.18;
 /** Na briga a câmera vai para o ombro (m para o lado e para cima), para o corpo não tapar quem está na frente. */
 const SHOULDER = { side: 0.62, up: 0.3 };
+/** Com o personagem caído: quanto a lente recua e quanto a mira desce (m), para o corpo deitado caber na tela. */
+const FALLEN = { back: 1.3, down: 1.15 };
 /** Passo (m) da varredura: menor que a folga, para não pular telha fina nem muro. */
 const STEP = 0.12;
 
@@ -30,6 +32,8 @@ export class CameraRig {
     this.probe = new THREE.Sphere(new THREE.Vector3(), CLEARANCE);
     this.pivot = new THREE.Vector3();
     this.fighting = false;
+    this.fallen = false;
+    this.low = 0; // 0 = de pé, 1 = mirando o corpo no chão
     this.shoulder = 0; // 0 = atrás da cabeça, 1 = no ombro
   }
 
@@ -92,13 +96,14 @@ export class CameraRig {
   update(feet, dt) {
     this.pivot.set(feet.x, feet.y + BODY.height - 0.15, feet.z);
     this.lean(dt);
+    this.low += (Number(this.fallen) - this.low) * (1 - Math.exp(-5 * dt));
     const cp = Math.cos(this.pitch);
     const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
-    const want = this.reach(back, this.distance);
+    const want = this.reach(back, this.distance + FALLEN.back * this.low);
     // encolhe na hora ao encostar, volta devagar
     this.current = want < this.current ? want : this.current + (want - this.current) * Math.min(1, dt * 4);
     this.camera.position.copy(this.pivot).addScaledVector(back, this.current);
-    this.camera.lookAt(this.pivot);
+    this.camera.lookAt(this.pivot.x, this.pivot.y - FALLEN.down * this.low, this.pivot.z);
     return this.current;
   }
 }

@@ -4,7 +4,8 @@ Os dois esqueletos nascem da mesma malha em pose T: o giro que cada osso do Trip
 repouso, medido no mundo, é o giro que o osso correspondente daqui recebe.
 Uso: blender -b personagem.blend -P anim.py -- <pasta_do_personagem> andar=walk chute=front_kick_01,golpe,de=8,ate=44,giro=-85
 Opções: `golpe` = movimento único (o deslocamento do quadril fica como está no clipe; sem ela o clipe é um ciclo e
-o avanço sai); `de`/`ate` = trecho aproveitado (quadros); `giro` = graus para virar o clipe para a frente do corpo.
+o avanço sai); `de`/`ate` = trecho aproveitado (quadros); `giro` = graus para virar o clipe para a frente do corpo;
+`espelho` = troca esquerda e direita; `deita` = o corpo termina no chão: a altura vai da sola às costas.
 """
 import math
 import os
@@ -38,7 +39,26 @@ order = [b.name for b in rig.data.bones]  # pais antes dos filhos
 rest = {b.name: b.matrix_local.to_3x3() for b in rig.data.bones}
 
 
-def transfer(name, file, once=False, first=None, last=None, yaw=0):
+def mirrored(turned, move):
+    """O mesmo quadro com esquerda e direita trocadas."""
+    flip = Matrix.Diagonal((-1, 1, 1))
+    other = {'_L': '_R', '_R': '_L'}
+    return ({m[:-2] + other[m[-2:]] if m[-2:] in other else m: flip @ q @ flip for m, q in turned.items()}, flip @ move)
+
+
+def lowest():
+    """Altura do ponto mais baixo do corpo na pose atual."""
+    graph = bpy.context.evaluated_depsgraph_get()
+    low = math.inf
+    for o in bpy.data.objects:
+        if o.type != 'MESH' or not any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers):
+            continue
+        mesh = o.evaluated_get(graph)
+        low = min(low, min((mesh.matrix_world @ v.co).z for v in mesh.data.vertices))
+    return low
+
+
+def transfer(name, file, once=False, first=None, last=None, yaw=0, mirror=False, lies=False):
     """Grava em `rig` a ação `name` a partir do clipe `file`."""
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=os.path.join(folder, 'base', 'anim', f'{file}.glb'))
@@ -55,7 +75,8 @@ def transfer(name, file, once=False, first=None, last=None, yaw=0):
         scene.frame_set(frame)
         turned = {m: aim @ TURN @ source.pose.bones[t].matrix.to_3x3() @ source_rest[t].inverted() @ TURN.inverted()
                   for m, t in BONES.items()}
-        frames.append((turned, aim @ TURN @ (source.pose.bones['Hip'].head - hip_rest) * SCALE))
+        frame = (turned, aim @ TURN @ (source.pose.bones['Hip'].head - hip_rest) * SCALE)
+        frames.append(mirrored(*frame) if mirror else frame)
     # o avanço sai do clipe: quem leva o corpo é o jogo
     span = len(frames) - 1
     start, end = frames[0][1], frames[-1][1]
@@ -93,10 +114,19 @@ def transfer(name, file, once=False, first=None, last=None, yaw=0):
     # um único ajuste de altura para o clipe inteiro: nada de empurrar o corpo a cada quadro
     heights = sorted(pose(i, 0) for i in range(len(frames)))
     lift = ANKLE - heights[len(heights) // 10]
+    lifts = [lift] * len(frames)
+    if lies:  # de pé vale a sola; deitado, as costas; no meio, conforme o quadril desce
+        standing = ANKLE - pose(0, 0)
+        pose(len(frames) - 1, 0)
+        lying = -lowest()
+        top, bottom = frames[0][1].z, min(f[1].z for f in frames)
+        for i, (_, move) in enumerate(frames):
+            lifts[i] = standing + (lying - standing) * (top - move.z) / (top - bottom)
+        print(f'ANIM {name}: altura de pe {standing:.3f}, deitado {lying:.3f}')
     previous = {}
     track = []
     for i in range(len(frames)):
-        pose(i, lift)
+        pose(i, lifts[i])
         for bone_name in BONES:
             bone = rig.pose.bones[bone_name]
             q = bone.rotation_quaternion.copy()
@@ -159,7 +189,8 @@ for clip in clips:
     file, *options = file.split(',')
     given = dict(o.partition('=')[::2] for o in options)
     number = {k: int(v) for k, v in given.items() if v}
-    spans.append(transfer(name, file, 'golpe' in given, number.get('de'), number.get('ate'), number.get('giro', 0)))
+    spans.append(transfer(name, file, 'golpe' in given, number.get('de'), number.get('ate'), number.get('giro', 0),
+                          'espelho' in given, 'deita' in given))
 scene.frame_start, scene.frame_end = 0, max(spans)
 scene.frame_set(0)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, 'work', 'animado.blend'), copy=True)

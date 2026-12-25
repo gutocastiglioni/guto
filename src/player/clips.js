@@ -62,6 +62,14 @@ export class Clip {
     }
   }
 
+  /** Leva só os braços até a pose do clipe (guarda levantada enquanto as pernas andam). */
+  applyArms(time, weight) {
+    if (weight <= 0) return;
+    for (const { node, property, arm, sampler } of this.tracks) {
+      if (arm && property === 'quaternion') node.quaternion.slerp(this.target.quaternion.fromArray(sampler.evaluate(time)), weight);
+    }
+  }
+
   /** Segundo do clipe para um ângulo da passada (rad; 0 = pé esquerdo pisando à frente). */
   at(phase, { strike, cycle }) {
     return ((strike + (phase / TAU) * cycle) / FPS) % this.duration;

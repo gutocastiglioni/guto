@@ -137,7 +137,7 @@ body.touch .keys { display: none; }
   display: grid; place-items: center;
 }
 #knob { width: 56px; height: 56px; border-radius: 50%; background: rgba(255, 255, 255, 0.55); pointer-events: none; }
-#btnJump, #btnRun, #btnPunch, #btnKick, #btnGrab, #btnPause {
+#btnJump, #btnRun, #btnPunch, #btnKick, #btnDodge, #btnGrab, #btnPause {
   position: fixed; z-index: 3; pointer-events: auto; touch-action: none;
   background: rgba(0, 0, 0, 0.4); color: #fff; border: 2px solid rgba(255, 255, 255, 0.45);
   border-radius: 50%; width: 72px; height: 72px; padding: 0; font-size: 13px;
@@ -145,17 +145,18 @@ body.touch .keys { display: none; }
 #btnJump { right: max(24px, env(safe-area-inset-right)); bottom: max(28px, env(safe-area-inset-bottom)); }
 #btnRun { right: calc(max(24px, env(safe-area-inset-right)) + 86px); bottom: max(28px, env(safe-area-inset-bottom)); }
 #btnRun.on, #btnGrab.on { background: var(--accent); color: var(--accent-ink); }
-#btnPunch, #btnKick, #btnGrab { width: 60px; height: 60px; font-size: 12px; bottom: calc(max(28px, env(safe-area-inset-bottom)) + 84px); }
+#btnPunch, #btnKick, #btnDodge, #btnGrab { width: 60px; height: 60px; font-size: 12px; bottom: calc(max(28px, env(safe-area-inset-bottom)) + 84px); }
 #btnPunch { right: max(24px, env(safe-area-inset-right)); }
 #btnKick { right: calc(max(24px, env(safe-area-inset-right)) + 70px); }
 #btnGrab { right: calc(max(24px, env(safe-area-inset-right)) + 140px); }
+#btnDodge { right: max(24px, env(safe-area-inset-right)); bottom: calc(max(28px, env(safe-area-inset-bottom)) + 154px); font-size: 11px; }
 #btnPause {
   top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
   width: 44px; height: 44px; border-radius: 10px; font-size: 14px;
 }
 
-@media (max-width: 400px) { /* sem largura para três botões ao lado do joystick: Pegar sobe uma linha */
-  #btnGrab { right: max(24px, env(safe-area-inset-right)); bottom: calc(max(28px, env(safe-area-inset-bottom)) + 154px); }
+@media (max-width: 400px) { /* sem largura para três botões ao lado do joystick: Pegar sobe uma linha, ao lado de Esquivar */
+  #btnGrab { right: calc(max(24px, env(safe-area-inset-right)) + 70px); bottom: calc(max(28px, env(safe-area-inset-bottom)) + 154px); }
 }
 
 @media (max-width: 350px) { #stick { width: 110px; height: 110px; } } /* não encosta no Correr */

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createGait, stepGait, poseFor } from './pose.js';
 import { Clip, WALK, RUN } from './clips.js';
 import { ActionPlayer } from './actions.js';
+import { Guard } from './guard.js';
 import { moveFoot } from './legs.js';
 
 /** Medidas reais do personagem (m). */
@@ -51,6 +52,8 @@ export class Character {
     this.walk = cycle('andar');
     this.run = cycle('correr');
     this.action = new ActionPlayer(clips, this.bones);
+    this.guard = new Guard(cycle('guarda'));
+    this.alert = false; // inimigo por perto: sem gestos
     this.hand = this.bones.get('hand_R');
     // palma na pose T (virada para baixo), entre o punho e o começo dos dedos
     this.palmRest = this.hand.node.getWorldPosition(new THREE.Vector3())
@@ -141,6 +144,7 @@ export class Character {
   settle() {
     Object.assign(this.gait, { air: 0, airTime: 0, fall: 0, landing: 0, crouch: 0, lean: 0, turn: 0, speed: 0, idle: 0 });
     this.action.stop();
+    this.guard.reset();
     this.yaw = this.root.rotation.y;
   }
 
@@ -158,8 +162,11 @@ export class Character {
     this.yaw = yaw;
     this.gait.cramped = this.cramped;
     this.gait.holding = this.holding;
-    this.gait.fist = this.action.name === 'soco' ? this.action.weight : 0;
-    this.gait.busy = Boolean(this.action.name);
+    this.guard.update(dt);
+    this.gait.fist = Math.max(this.guard.weight, this.action.blow ? this.action.weight : 0) * (this.action.down ? 0 : 1);
+    this.gait.busy = Boolean(this.action.name) || this.alert;
+    this.gait.back = this.guard.back;
+    if (this.action.down) this.gait.fall = 0; // quem cai de costas não amortece com os joelhos
     stepGait(this.gait, dt, speed, grounded, vy, this.size, dt > 0 ? turned / dt : 0);
     const pose = poseFor(this.gait);
     for (const bone of this.bones.values()) {
@@ -171,8 +178,13 @@ export class Character {
     const { phase, gestureWeight } = this.gait;
     this.walk.apply(this.walk.at(phase, WALK), pose.walk, 1 - gestureWeight);
     this.run.apply(this.run.at(phase, RUN), pose.run, 1 - gestureWeight);
+    this.guard.apply(this, pose.run + (1 - pose.run) * pose.walk);
     this.action.apply();
     this.turn('spine_01', 'x', this.action.bend);
+    if (this.action.name === 'voadora') { // a perna de apoio do clipe recolhe: ele está no ar
+      this.turn('thigh_L', 'x', -62 * this.action.weight);
+      this.turn('shin_L', 'x', 98 * this.action.weight);
+    }
     // por cima dos clipes: inclinação, curvas, aterrissagem, cabelo e roupa
     for (const [name, axis, degrees] of pose.over) this.turn(name, axis, degrees);
     // no chão a sola de apoio encosta no piso; no ar o corpo segue a cápsula. Nos clipes a altura já vem
@@ -181,6 +193,19 @@ export class Character {
     const pin = (1 - clips * (1 - Math.min(1, this.gait.crouch * 4))) * (1 - this.action.weight);
     this.model.position.y = 0;
     this.model.position.y = -this.lowestSole() * pin * (1 - this.gait.air);
+    this.lean();
     this.plant();
+  }
+
+  /** Deitado em ladeira, o corpo acompanha a inclinação do piso. */
+  lean() {
+    this.model.rotation.x = 0;
+    if (!this.action.down || !this.ground) return;
+    const { x, z } = this.root.position;
+    const dx = Math.sin(this.yaw) * 0.8, dz = Math.cos(this.yaw) * 0.8;
+    const slope = Math.atan2(this.ground(x + dx, z + dz) - this.ground(x - dx, z - dz), 1.6);
+    this.root.updateWorldMatrix(true, true);
+    const high = this.bones.get('hips').node.getWorldPosition(this.scratch).y - this.root.position.y;
+    this.model.rotation.x = -THREE.MathUtils.clamp(slope, -0.35, 0.35) * (1 - THREE.MathUtils.smoothstep(high, 0.35, 0.8));
   }
 }

@@ -35,10 +35,10 @@ describe('movimento relativo à câmera', () => {
   });
 
   it('velocidades e corpo em escala real', () => {
-    expect(SPEED.walk).toBeGreaterThan(1.2);
-    expect(SPEED.walk).toBeLessThan(2.2);
-    expect(SPEED.run).toBeGreaterThan(4);
-    expect(SPEED.run).toBeLessThan(7);
+    expect(SPEED.walk).toBeGreaterThan(2.2);
+    expect(SPEED.walk).toBeLessThan(3.2);
+    expect(SPEED.run).toBeGreaterThan(5.5);
+    expect(SPEED.run).toBeLessThan(7.5);
     expect(BODY.height).toBeCloseTo(2);
     // altura do pulo parado: v²/2g ≈ 0,4–0,7 m
     const h = (SPEED.jump ** 2) / (2 * SPEED.gravity);

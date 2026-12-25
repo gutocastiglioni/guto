@@ -22,13 +22,13 @@ describe('controle físico', () => {
     expect(Math.hypot(corner.ax, corner.ay)).toBeCloseTo(1);
   });
 
-  it('direcional anda quando o analógico está parado; RT ou RB corre', () => {
+  it('direcional anda quando o analógico está parado; RT corre, RB esquiva', () => {
     expect(readPad(pad({ down: [12] })).ay).toBe(1);
     expect(readPad(pad({ down: [13] })).ay).toBe(-1);
     expect(readPad(pad({ down: [14] })).ax).toBe(-1);
     expect(readPad(pad({ down: [15] })).ax).toBe(1);
     expect(readPad(pad({ down: [7] })).run).toBe(true);
-    expect(readPad(pad({ down: [5] })).run).toBe(true);
+    expect(readPad(pad({ down: [5] }))).toMatchObject({ run: false, held: { dodge: true } });
     expect(readPad(pad()).run).toBe(false);
   });
 
@@ -39,9 +39,9 @@ describe('controle físico', () => {
   });
 
   it('botão segurado conta um aperto só; soltar e apertar conta de novo', () => {
-    let current = pad({ down: [0, 9, 3, 2, 1, 4] });
+    let current = pad({ down: [0, 9, 3, 2, 1, 4, 5] });
     const read = createPadReader(() => [null, current]);
-    const all = (v) => ({ jump: v, start: v, reset: v, punch: v, kick: v, grab: v });
+    const all = (v) => ({ jump: v, start: v, reset: v, punch: v, kick: v, grab: v, dodge: v });
     expect(read().pressed).toEqual(all(true));
     expect(read().pressed).toEqual(all(false));
     current = pad();

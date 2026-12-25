@@ -18,7 +18,7 @@ const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const finish = (game, each = () => {}) => { while (game.character.action.name) { game.frame(); each(); } };
 
 describe('soco e chute', () => {
-  it.each([['soco', 'punch', 'middle_01_L', 0.9, 1.2], ['chute', 'kick', 'toe_R', 1.4, 1.2]])(
+  it.each([['soco', 'punch', 'middle_01_L', 0.9, 0.5], ['chute', 'kick', 'toe_R', 1.4, 0.65]])(
     '%s: vai para a frente, sem salto, e o corpo volta a ficar de pé', (name, want, bone, reach, seconds) => {
       const game = along();
       const from = game.player.feet;
@@ -40,17 +40,19 @@ describe('soco e chute', () => {
       expect(far.dot(ahead)).toBeGreaterThan(reach);
       expect(Math.abs(far.x * ahead.z - far.z * ahead.x)).toBeLessThan(0.45); // para a frente, não para o lado
       expect(far.y).toBeGreaterThan(0.6);
-      expect(step).toBeLessThan(0.25); // m por quadro
+      expect(step).toBeLessThan(0.4); // m por quadro: rápido (até ~24 m/s), sem teleporte
       expect(frames / 60).toBeLessThan(seconds);
       game.play(0.5);
       expect(game.at('head').y - game.player.feet.y).toBeGreaterThan(1.65);
     });
 
-  it('não anda nem pula no meio do golpe, e um segundo botão não corta o primeiro', () => {
+  it('não anda nem pula no meio do golpe, e um segundo botão espera o primeiro acertar', () => {
     const game = along();
     game.frame({ punch: true });
-    for (let i = 0; i < 20; i++) game.frame({ kick: true }, { move: { x: 0, z: 1, mag: 1 }, jump: true });
-    expect(game.character.action.name).toBe('soco');
+    for (let i = 0; i < 12; i++) {
+      game.frame({ kick: true }, { move: { x: 0, z: 1, mag: 1 }, jump: true });
+      expect(game.character.action.name).toBe('soco');
+    }
     expect(game.player.onFloor).toBe(true);
     expect(game.player.speed).toBeLessThan(0.3);
   });
@@ -136,7 +138,7 @@ describe('pés durante os golpes', () => {
     finish(game, () => {
       for (const tag of ['L', 'R']) {
         expect(sole(game, tag)).toBeGreaterThan(-0.025);
-        expect(sole(game, tag)).toBeLessThan(0.045); // no passo o pé sai 3 cm do chão
+        expect(sole(game, tag)).toBeLessThan(0.08); // no passo do soco o pé sai 7 cm do chão
       }
     });
   });
@@ -205,6 +207,10 @@ describe('itens', () => {
 
   it('os golpes existem no GLB com o trecho de impacto dentro do clipe', () => {
     const { clips } = along().character.action;
-    for (const [name, { hit, grab }] of Object.entries(ACTIONS)) expect(clips[name].duration * 24, name).toBeGreaterThan(hit?.[1] ?? grab);
+    for (const [name, { hit, grab, chain, from = 0, to }] of Object.entries(ACTIONS)) {
+      const last = Math.round(clips[name].duration * 24);
+      expect(Math.max(from, to ?? 0), name).toBeLessThanOrEqual(last);
+      expect(Math.abs((to ?? last) - from), name).toBeGreaterThanOrEqual(Math.max(hit?.[1] ?? 0, grab ?? 0, chain ?? 0));
+    }
   });
 });

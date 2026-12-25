@@ -60,6 +60,7 @@ export class Game {
     this.items.step(dt);
     character.root.position.copy(player.feet);
     character.root.rotation.y = player.facing;
+    character.guard.course = player.course;
     character.holding = Boolean(interaction.held);
     character.cramped = player.speed < 0.1 && crampedAt(this.octree, player.feet);
     character.animate(dt, player.speed, player.onFloor, player.velocity.y);

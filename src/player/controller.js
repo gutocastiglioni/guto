@@ -36,6 +36,7 @@ export class PlayerController {
     this.collider = new Capsule(new THREE.Vector3(), new THREE.Vector3(), RADIUS);
     this.velocity = new THREE.Vector3();
     this.onFloor = false;
+    this.look = null; // de frente para o adversário (rad): anda para os lados e para trás sem virar
     this.facing = facing;
     this.spawnFacing = facing;
     this.reset();
@@ -62,6 +63,13 @@ export class PlayerController {
     return Math.hypot(this.velocity.x, this.velocity.z);
   }
 
+  /** Para onde o corpo vai em relação à frente dele (rad, positivo = esquerda); 0 parado. */
+  get course() {
+    if (this.speed < 0.3) return 0;
+    const d = Math.atan2(this.velocity.x, this.velocity.z) - this.facing;
+    return Math.atan2(Math.sin(d), Math.cos(d));
+  }
+
   /**
    * Avança a física.
    * @param {number} dt segundos do quadro
@@ -77,7 +85,7 @@ export class PlayerController {
       this.onFloor = false;
     }
     for (let i = 0; i < SUBSTEPS; i++) {
-      const k = 1 - Math.exp(-(this.onFloor ? 12 : 1.5) * h);
+      const k = 1 - Math.exp(-(this.onFloor ? 18 : 1.5) * h);
       this.velocity.x += (move.x * target - this.velocity.x) * k;
       this.velocity.z += (move.z * target - this.velocity.z) * k;
       // gruda no chão ao descer rampa/escada (proporcional à velocidade horizontal)
@@ -86,10 +94,8 @@ export class PlayerController {
       this.collider.translate(this.velocity.clone().multiplyScalar(h));
       this.collide();
     }
-    if (move.mag > 0.05) {
-      const want = Math.atan2(move.x, move.z);
-      this.facing = lerpAngle(this.facing, want, 1 - Math.exp(-12 * dt));
-    }
+    const want = this.look !== null && !run ? this.look : move.mag > 0.05 ? Math.atan2(move.x, move.z) : null;
+    if (want !== null) this.facing = lerpAngle(this.facing, want, 1 - Math.exp(-16 * dt));
     if (this.collider.start.y < -30) this.reset();
   }
 
@@ -100,8 +106,12 @@ export class PlayerController {
    */
   nudge(x, z) {
     const { onFloor } = this;
-    this.collider.translate(new THREE.Vector3(x, 0, z));
-    this.collide();
+    // em pedaços menores que o raio, para um passo longo não atravessar parede fina
+    const pieces = Math.max(1, Math.ceil(Math.hypot(x, z) / (RADIUS / 2)));
+    for (let i = 0; i < pieces; i++) {
+      this.collider.translate(new THREE.Vector3(x / pieces, 0, z / pieces));
+      this.collide();
+    }
     this.onFloor ||= onFloor;
   }
 

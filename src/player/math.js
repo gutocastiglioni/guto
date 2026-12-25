@@ -44,5 +44,5 @@ export function lerpAngle(from, to, t) {
   return from + d * t;
 }
 
-/** Velocidades reais (m/s): caminhada ~1,9 (6,8 km/h), corrida ~5,6 (20 km/h). */
-export const SPEED = { walk: 1.6, run: 5, jump: 3.4, gravity: 9.81 };
+/** Velocidades (m/s): passo apressado de briga e corrida forte. */
+export const SPEED = { walk: 2.8, run: 6.5, jump: 3.4, gravity: 9.81 };

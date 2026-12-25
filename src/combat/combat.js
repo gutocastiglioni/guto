@@ -10,10 +10,29 @@ export const PLAYER_HP = 100;
 const HEAL = 35; // HP devolvido ao limpar uma área
 const ATTACKERS = 2; // quantos atacam ao mesmo tempo
 const COMBO_TIME = 2.4; // s para emendar o próximo golpe
-const SAFE = 0.7; // s sem levar outro golpe
-/** Golpes do Guto: dano, quanto o corpo do alvo pode estar além do punho/pé e se derruba. */
-const BLOWS = { soco: { damage: 14, slack: 0.22, frame: 4 }, chute: { damage: 22, slack: 0.22, frame: 5, heavy: true } };
-const AIM = 2.1; // até onde o golpe procura um alvo (m)
+/** s sem levar outro golpe, por reação; no arremesso cobre a queda, a levantada e um respiro. */
+const SAFE = { light: 0.7, stagger: 0.95, launch: 2.6, faint: 9 };
+const DODGED = 0.34; // s em que a esquiva não leva golpe
+const POISE = { hits: 3, seconds: 3 }; // o terceiro golpe seguido, sem revidar, derruba
+const FOCUS = { near: 4.2, swap: 0.7 }; // de quem o Guto fica de frente (m) e quanto outro tem de estar mais perto para trocar
+const FALL = 3.2; // s do desmaio até o cartão de fim de jogo
+/**
+ * Golpes do Guto: dano; `frame` = a partir de quando acerta; `gap` = distância do alvo em que ele encaixa (m);
+ * `heavy` derruba; `far` = alcance da mira de quem vai voando (m), sem investida por cima do salto; `wide` pega quem está em volta da frente.
+ */
+export const BLOWS = {
+  soco: { damage: 12, frame: 8, gap: 0.6 },
+  direto: { damage: 12, frame: 6, gap: 0.6 },
+  gancho: { damage: 18, frame: 7, gap: 0.5, heavy: true },
+  chute: { damage: 18, frame: 10, gap: 0.8 },
+  circular: { damage: 24, frame: 9, gap: 0.7, heavy: true, wide: true },
+  voadora: { damage: 28, frame: 4, gap: 0.7, heavy: true, far: 4.5 },
+  giratorio: { damage: 28, frame: 11, gap: 0.65, heavy: true, wide: true },
+};
+const SLACK = 0.22; // quanto o corpo do alvo pode estar além do punho ou do pé (m)
+const AIM = 2.6; // até onde o golpe procura um alvo (m)
+const BRAKE = new THREE.Vector3(0.35, 1, 0.35); // o que sobra da velocidade da voadora ao acertar
+const LUNGE = 10; // m/s da investida até ele
 const ITEM_HIT = { speed: 2.5, damage: 18 };
 
 export class Combat {
@@ -30,6 +49,7 @@ export class Combat {
     this.enemies = [];
     this.tags = new Map();
     interaction.onStrike = (name, point, first) => this.swing(name, point, first);
+    interaction.onDodge = () => { this.safe = Math.max(this.safe, DODGED); };
     this.reset();
   }
 
@@ -45,9 +65,10 @@ export class Combat {
     for (const enemy of [...this.enemies]) this.remove(enemy);
     this.shots.clear();
     this.sparks.clear();
-    Object.assign(this, { hp: PLAYER_HP, score: 0, combo: 0, comboTime: 0, safe: 0, zone: 0, group: -1, helped: false, pause: 0.9, freeze: 0, state: 'fight', over: 0 });
+    Object.assign(this, { hp: PLAYER_HP, score: 0, combo: 0, comboTime: 0, safe: 0, zone: 0, group: -1, helped: false, pause: 0.9, freeze: 0, state: 'fight', over: 0, beaten: 0, calm: 0 });
     this.struck = new Set();
     this.aimed = null;
+    this.focus = null; // robô de quem o Guto fica de frente
     this.notify('reset');
   }
 
@@ -59,7 +80,11 @@ export class Combat {
   get marching() { return this.state === 'fight' && this.group === -1 && this.zone > 0; }
 
   /** Velocidade do tempo: para um instante no impacto e desacelera no fim. */
-  get pace() { return this.freeze > 0 ? 0.06 : this.state === 'fight' ? 1 : 0.35; }
+  get pace() {
+    if (this.freeze > 0) return 0.06;
+    if (this.state === 'lose') return this.over > FALL - 0.5 ? 0.35 : 1; // o golpe final em câmera lenta, a queda inteira depois
+    return this.state === 'fight' ? 1 : 0.35;
+  }
 
   /** Um quadro. Chamar depois de `interaction.update` e antes da física do jogador. */
   update(dt, real = dt) {
@@ -69,17 +94,19 @@ export class Combat {
     const { feet } = this.player;
     if (this.state === 'fight') this.stage(dt, feet);
     else if (this.over > 0 && (this.over -= real) <= 0) this.notify(this.state, { score: this.score });
+    if ((this.calm -= dt) <= 0) this.beaten = 0;
     this.aim(dt, feet);
+    this.face(feet);
 
     const near = this.alive.filter((e) => e.wait <= 0 || ['windup', 'strike'].includes(e.state))
       .sort((a, b) => Number(b.state !== 'chase') - Number(a.state !== 'chase') || a.pos.distanceToSquared(feet) - b.pos.distanceToSquared(feet)).slice(0, ATTACKERS);
     const ctx = {
       feet, octree: this.octree, crowd: this.enemies,
-      strike: (e) => this.hurt(e.def.damage, { x: Math.sin(e.yaw), z: Math.cos(e.yaw) }),
+      strike: (e) => this.hurt(e.def.damage, { x: Math.sin(e.yaw), z: Math.cos(e.yaw) }, e.def.blow),
       shoot: (e) => this.shoot(e, feet),
     };
     for (const enemy of [...this.enemies]) {
-      enemy.update(dt, { ...ctx, turn: this.state === 'fight' && near.includes(enemy) });
+      enemy.update(dt, { ...ctx, turn: this.state === 'fight' && !this.character.action.down && near.includes(enemy) });
       this.tags.get(enemy).update();
       if (enemy.gone) this.remove(enemy);
     }
@@ -135,34 +162,50 @@ export class Combat {
 
   finish(state) {
     this.state = state;
-    this.over = 1.5;
+    this.over = state === 'lose' ? FALL : 1.5;
+  }
+
+  /** Com robô perto, guarda levantada e de frente para ele; durante um movimento quem manda é o movimento. */
+  face(feet) {
+    const { character, player, interaction } = this;
+    const far = (e) => Math.hypot(e.pos.x - feet.x, e.pos.z - feet.z);
+    const close = this.state === 'fight' ? this.enemies.filter((e) => e.open && far(e) < FOCUS.near).sort((a, b) => far(a) - far(b)) : [];
+    if (!close.includes(this.focus) || far(close[0]) < far(this.focus) - FOCUS.swap) this.focus = close[0] ?? null;
+    character.alert = this.state === 'fight' && this.alive.some((e) => far(e) < 9);
+    character.guard.up = Boolean(this.focus) && !interaction.held;
+    player.look = this.focus && !character.action.leading ? Math.atan2(this.focus.pos.x - feet.x, this.focus.pos.z - feet.z) : null;
   }
 
   /** No começo de um golpe, vira o corpo para o robô mais à mão e encurta a distância. */
   aim(dt, feet) {
     const { action } = this.character;
-    if (!BLOWS[action.name]) { this.aimed = null; return; }
-    if (this.aimed === null) this.aimed = this.target(feet) ?? false;
+    const blow = BLOWS[action.name];
+    if (!blow) return;
+    if (this.blows !== this.interaction.blows) {
+      this.blows = this.interaction.blows;
+      this.aimed = this.target(feet, blow.far);
+    }
     const enemy = this.aimed;
-    if (!enemy || !enemy.alive || action.frame > 7 || action.back) return;
+    if (!enemy || !enemy.alive || action.frame > blow.frame + 3 || action.back) return;
     const dx = enemy.pos.x - feet.x, dz = enemy.pos.z - feet.z;
     const d = Math.hypot(dx, dz) || 1;
-    if (d > AIM + 0.4) return; // saiu do alcance: o golpe não persegue
-    const k = 1 - Math.exp(-16 * dt);
+    if (d > (blow.far ?? AIM) + 0.4) return; // saiu do alcance: o golpe não persegue
+    const k = 1 - Math.exp(-26 * dt);
     this.player.facing = lerpAngle(this.player.facing, Math.atan2(dx, dz), k);
-    const go = (Math.max(0, d - enemy.def.radius - 0.55) / d) * k * 0.6;
+    if (blow.far) return;
+    const go = Math.min(Math.max(0, d - enemy.def.radius - blow.gap) * k, LUNGE * dt) / d;
     this.player.nudge(dx * go, dz * go);
   }
 
-  /** Robô mais perto dentro do alcance, preferindo o que está na frente. */
-  target(feet) {
-    const { facing } = this.player;
+  /** Robô mais perto dentro do alcance, preferindo o que está para onde o direcional aponta (ou na frente). */
+  target(feet, range = AIM) {
+    const facing = this.interaction.heading ?? this.player.facing;
     let best = null, least = Infinity;
     for (const enemy of this.enemies) {
       const dx = enemy.pos.x - feet.x, dz = enemy.pos.z - feet.z;
       const d = Math.hypot(dx, dz);
-      if (!enemy.open || d > AIM) continue;
-      const cost = d - 0.8 * ((dx * Math.sin(facing) + dz * Math.cos(facing)) / (d || 1));
+      if (!enemy.open || d > range) continue;
+      const cost = d - 1.2 * ((dx * Math.sin(facing) + dz * Math.cos(facing)) / (d || 1));
       if (cost < least) { least = cost; best = enemy; }
     }
     return best;
@@ -175,15 +218,16 @@ export class Combat {
     if (this.state !== 'fight' || this.character.action.frame < blow.frame) return;
     const { feet, facing } = this.player;
     const sin = Math.sin(facing), cos = Math.cos(facing);
-    const reach = (point.x - feet.x) * sin + (point.z - feet.z) * cos;
+    const reach = blow.wide ? Math.hypot(point.x - feet.x, point.z - feet.z) : (point.x - feet.x) * sin + (point.z - feet.z) * cos;
     for (const enemy of this.enemies) {
       if (this.struck.has(enemy)) continue;
       const dx = enemy.pos.x - feet.x, dz = enemy.pos.z - feet.z;
       const front = dx * sin + dz * cos, side = Math.abs(dx * cos - dz * sin);
-      if (front < 0 || front - enemy.def.radius > reach + blow.slack || side > enemy.def.radius + 0.28) continue;
+      if (front < 0 || front - enemy.def.radius > reach + SLACK || side > enemy.def.radius + (blow.wide ? 0.8 : 0.28)) continue;
       if (Math.abs(enemy.pos.y - feet.y) > 1) continue;
       this.struck.add(enemy);
-      this.land(enemy, blow.damage, { x: sin, z: cos }, blow.heavy || this.combo % 3 === 2, enemy.center());
+      if (blow.far) this.player.velocity.multiply(BRAKE);
+      this.land(enemy, blow.damage, { x: sin, z: cos }, blow.heavy, enemy.center());
     }
   }
 
@@ -192,6 +236,7 @@ export class Combat {
     if (!enemy.hit(damage, dir, heavy)) return;
     this.combo++;
     this.comboTime = COMBO_TIME;
+    this.beaten = 0;
     this.freeze = heavy ? 0.085 : 0.05;
     this.sparks.burst(at, enemy.alive ? 9 : 34, enemy.def.accent);
     this.score += 10 * Math.min(5, this.combo);
@@ -227,15 +272,23 @@ export class Combat {
     return true;
   }
 
-  /** O Guto leva um golpe. */
-  hurt(damage, dir) {
+  /**
+   * O Guto leva um golpe.
+   * @param {number} damage
+   * @param {{x: number, z: number}} dir para onde empurra
+   * @param {'light'|'stagger'|'launch'} [blow] força
+   */
+  hurt(damage, dir, blow = 'light') {
     if (this.safe > 0 || this.state !== 'fight') return;
     this.hp = Math.max(0, this.hp - damage);
-    this.safe = SAFE;
+    this.beaten++;
+    this.calm = POISE.seconds;
+    const kind = !this.hp ? 'faint' : this.beaten >= POISE.hits ? 'launch' : blow;
+    if (kind === 'launch') this.beaten = 0;
+    this.interaction.hurt(kind, dir);
+    this.safe = SAFE[kind];
     this.combo = 0;
-    this.freeze = 0.05;
-    this.player.velocity.x += dir.x * 3.2;
-    this.player.velocity.z += dir.z * 3.2;
+    this.freeze = kind === 'light' ? 0.05 : 0.09;
     const { feet } = this.player;
     this.sparks.burst(new THREE.Vector3(feet.x - dir.x * 0.25, feet.y + 1.2, feet.z - dir.z * 0.25), 7, '#ffd27a');
     this.notify('hurt');
