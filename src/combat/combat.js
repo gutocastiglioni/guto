@@ -4,7 +4,8 @@ import { lerpAngle } from '../player/math.js';
 import { ROSTER } from './roster.js';
 import { ZONES, entrance, progress } from './arena.js';
 import { Enemy } from './enemy.js';
-import { Sparks, Shots, Tag } from './effects.js';
+import { Debris } from './debris.js';
+import { Sparks, Smoke, Shots, Tag } from './effects.js';
 
 export const PLAYER_HP = 100;
 const HEAL = 35; // HP devolvido ao limpar uma área
@@ -19,7 +20,7 @@ const FOCUS = { near: 4.2, swap: 0.7 }; // de quem o Guto fica de frente (m) e q
 const FALL = 3.2; // s do desmaio até o cartão de fim de jogo
 /**
  * Golpes do Guto: dano; `frame` = a partir de quando acerta; `gap` = distância do alvo em que ele encaixa (m);
- * `heavy` derruba; `far` = alcance da mira de quem vai voando (m), sem investida por cima do salto; `wide` pega quem está em volta da frente.
+ * `heavy` arremessa, com `power` vezes a força normal; `far` = alcance da mira de quem vai voando (m), sem investida por cima do salto; `wide` pega quem está em volta da frente.
  */
 export const BLOWS = {
   soco: { damage: 12, frame: 8, gap: 0.6 },
@@ -27,8 +28,8 @@ export const BLOWS = {
   gancho: { damage: 18, frame: 7, gap: 0.5, heavy: true },
   chute: { damage: 18, frame: 10, gap: 0.8 },
   circular: { damage: 24, frame: 9, gap: 0.7, heavy: true, wide: true },
-  voadora: { damage: 28, frame: 4, gap: 0.7, heavy: true, far: 4.5 },
-  giratorio: { damage: 28, frame: 11, gap: 0.65, heavy: true, wide: true },
+  voadora: { damage: 28, frame: 4, gap: 0.7, heavy: true, power: 1.3, far: 4.5 },
+  giratorio: { damage: 28, frame: 11, gap: 0.65, heavy: true, power: 1.2, wide: true },
 };
 const SLACK = 0.22; // quanto o corpo do alvo pode estar além do punho ou do pé (m)
 const AIM = 2.6; // até onde o golpe procura um alvo (m)
@@ -46,7 +47,9 @@ export class Combat {
     this.root = new THREE.Group();
     this.sparks = new Sparks();
     this.shots = new Shots(octree);
-    this.root.add(this.sparks.mesh, this.shots.root);
+    this.smoke = new Smoke();
+    this.debris = new Debris(octree);
+    this.root.add(this.sparks.mesh, this.smoke.mesh, this.debris.root, this.shots.root);
     this.enemies = [];
     this.tags = new Map();
     interaction.onStrike = (name, point, first) => this.swing(name, point, first);
@@ -62,6 +65,7 @@ export class Combat {
   static samples() {
     const group = new THREE.Group();
     for (const id of Object.keys(ROSTER)) group.add(new Enemy(id, { x: 0, z: 0 }, 0).rig.root);
+    group.add(Debris.sample());
     return group;
   }
 
@@ -70,6 +74,8 @@ export class Combat {
     for (const enemy of [...this.enemies]) this.remove(enemy);
     this.shots.clear();
     this.sparks.clear();
+    this.smoke.clear();
+    this.debris.clear();
     Object.assign(this, { hp: PLAYER_HP, score: 0, combo: 0, comboTime: 0, safe: 0, dodged: 0, zone: 0, group: -1, helped: false, pause: 0.9, freeze: 0, state: 'fight', over: 0, beaten: 0, calm: 0 });
     this.struck = new Set();
     this.aimed = null;
@@ -113,6 +119,8 @@ export class Combat {
       feet, octree: this.octree, crowd: this.enemies,
       strike: (e) => this.hurt(e.def.damage, { x: Math.sin(e.yaw), z: Math.cos(e.yaw) }, e.def.blow),
       shoot: (e) => this.shoot(e, feet),
+      clank: (at, speed) => this.clank(at, speed),
+      fizz: (at, badly) => { this.sparks.burst(at, 3, '#ffd27a'); if (badly) this.smoke.puff(at, 1, 0.12, 0.3); },
     };
     for (const enemy of [...this.enemies]) {
       enemy.update(dt, { ...ctx, turn: this.state === 'fight' && !this.character.action.down && near.includes(enemy) });
@@ -121,6 +129,8 @@ export class Combat {
     }
     this.shots.update(dt, (shot) => this.shotTouches(shot, feet), (at, color) => this.sparks.burst(at, 6, color));
     this.thrown();
+    this.debris.update(dt, (at, speed) => { if (speed > 3.5) this.sparks.burst(at, 2, '#ffd27a'); }, (at) => { if (Math.random() < dt * 9) this.smoke.puff(at, 1, 0.2, 0.35); });
+    this.smoke.update(dt);
     this.sparks.update(dt);
   }
 
@@ -236,20 +246,62 @@ export class Combat {
       if (Math.abs(enemy.pos.y - feet.y) > 1) continue;
       this.struck.add(enemy);
       if (blow.far) this.player.velocity.multiply(BRAKE);
-      this.land(enemy, blow.damage, { x: sin, z: cos }, blow.heavy, enemy.center());
+      const dir = { x: sin, z: cos };
+      this.land(enemy, blow.damage, dir, blow.heavy, this.contact(enemy, point, dir), blow.power);
     }
   }
 
+  /** Onde o punho ou o pé encosta no corpo; varia um pouco, para não quebrar sempre a mesma placa. */
+  contact(enemy, point, dir) {
+    const at = enemy.center();
+    const tall = enemy.def.kind === 'humanoid' ? enemy.height : 0.35;
+    const low = enemy.def.kind === 'humanoid' ? enemy.pos.y + tall * 0.45 : at.y - tall / 2;
+    const off = (Math.random() - 0.5) * enemy.def.radius * 1.5;
+    at.x += -dir.x * enemy.def.radius * 0.5 + dir.z * off;
+    at.z += -dir.z * enemy.def.radius * 0.5 - dir.x * off;
+    at.y = Math.min(low + (enemy.def.kind === 'humanoid' ? tall * 0.52 : tall), Math.max(low, point.y + (Math.random() - 0.5) * 0.3));
+    return at;
+  }
+
   /** Acerto confirmado num robô. */
-  land(enemy, damage, dir, heavy, at) {
-    if (!enemy.hit(damage, dir, heavy)) return;
+  land(enemy, damage, dir, heavy, at, power) {
+    if (!enemy.hit(damage, dir, heavy, at, power)) return;
+    const { alive } = enemy;
     this.combo++;
     this.comboTime = COMBO_TIME;
     this.beaten = 0;
-    this.freeze = heavy ? 0.085 : 0.05;
-    this.sparks.burst(at, enemy.alive ? 9 : 34, enemy.def.accent);
+    this.freeze = alive ? (heavy ? 0.085 : 0.05) : 0.13;
+    this.sparks.burst(at, alive ? 9 : 40, enemy.def.accent);
+    this.scatter(enemy, dir, heavy);
     this.score += 10 * Math.min(5, this.combo);
-    if (!enemy.alive) this.score += enemy.def.points;
+    if (!alive) this.score += enemy.def.points;
+  }
+
+  /** Faz voar as peças que o golpe soltou; no último golpe, o robô inteiro. */
+  scatter(enemy, dir, heavy) {
+    const pieces = enemy.drop();
+    if (!pieces.length) return;
+    const middle = enemy.center(), out = new THREE.Vector3(), ruined = !enemy.alive;
+    const force = ruined ? (heavy ? 4.6 : 3.4) : 2.2;
+    pieces.forEach((node, i) => {
+      out.subVectors(node.position, middle).normalize().multiplyScalar(ruined ? 1.6 : 1.3);
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(0.9).add(out);
+      v.x += dir.x * force * (0.6 + Math.random() * 0.7);
+      v.z += dir.z * force * (0.6 + Math.random() * 0.7);
+      const aside = (Math.random() - 0.5) * 3;
+      v.x += dir.z * aside;
+      v.z -= dir.x * aside;
+      v.y += (ruined ? 1.6 : 0.9) + Math.random() * 1.8;
+      this.debris.add(node, v, 4 + Math.random() * 10, ruined && i === pieces.length - 1 ? 2.6 : 0);
+      if (!ruined) this.sparks.burst(node.position, 5, '#ffd27a');
+    });
+    if (ruined) this.smoke.puff(middle, 9, 0.34, 0.45);
+  }
+
+  /** Robô arremessado bateu na parede ou no chão. */
+  clank(at, speed) {
+    this.sparks.burst(at, Math.min(14, Math.round(speed * 2)), '#ffd27a');
+    if (speed > 3) this.smoke.puff(at, 2, 0.16, 0.22);
   }
 
   /** Bola, garrafa ou pedra chutada também machuca. */

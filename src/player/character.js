@@ -46,12 +46,12 @@ export class Character {
         parentInverse: node.parent.getWorldQuaternion(new THREE.Quaternion()).invert(),
       });
     });
-    const points = (list) => [['L', 1], ['R', -1]].flatMap(([tag, s]) => list.map(([name, x, z]) => {
+    const points = (list, y) => [['L', 1], ['R', -1]].flatMap(([tag, s]) => list.map(([name, x, z]) => {
       const node = this.bones.get(`${name}_${tag}`).node;
-      return { tag, node, point: node.worldToLocal(new THREE.Vector3(x * s, 0, z).multiplyScalar(this.size)) };
+      return { tag, node, point: node.worldToLocal(new THREE.Vector3(x * s, y, z).multiplyScalar(this.size)) };
     }));
-    this.sole = points(SOLE);
-    this.edge = points(EDGE);
+    this.sole = points(SOLE, 0);
+    this.edge = points(EDGE, 0.006); // arredondada
     const cycle = (name) => new Clip(clips.find((clip) => clip.name === name), this.bones);
     this.walk = cycle('andar');
     this.run = cycle('correr');

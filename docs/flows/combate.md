@@ -28,4 +28,5 @@ Tela única. Sem rede e sem cadastro; só o placar (3 iniciais e pontos) fica gr
 - Todo ataque é avisado por olhos vermelhos; depois de levar um golpe, Guto tem 0,7 s sem levar outro.
 - O tiro do drone para na parede; depois de atirar, ele desce ao alcance do braço.
 - Item chutado num robô machuca.
+- Dano nos robôs (`tests/robot-damage.test.js`): a junta mais perto do golpe cede para o lado dele, também nos blindados; chute e terceiro golpe seguido arremessam (o robô sai do chão, bate na parede sem atravessar, cai e levanta); placas, um membro e o pescoço quebram conforme o HP cai; no último golpe o corpo se separa em peças, que somem depois de uns 15 s (no máximo 64 no chão).
 - Na briga a câmera vai para o ombro, sem atravessar parede (`tests/camera.test.js`).

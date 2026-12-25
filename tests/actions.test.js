@@ -138,7 +138,7 @@ describe('pés durante os golpes', () => {
     finish(game, () => {
       for (const tag of ['L', 'R']) {
         expect(sole(game, tag)).toBeGreaterThan(-0.025);
-        expect(sole(game, tag)).toBeLessThan(0.08); // no passo do soco o pé sai 7 cm do chão
+        expect(sole(game, tag)).toBeLessThan(0.085); // no passo do soco o pé sai 7 cm do piso visível, 1,2 cm acima de groundAt
       }
     });
   });
