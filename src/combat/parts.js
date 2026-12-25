@@ -1,4 +1,4 @@
-/** Peças dos robôs: carcaças arredondadas, membros torneados, rosto aceso e a conta das pernas. */
+/** Peças dos robôs: carcaças arredondadas, membros torneados, placas que soltam, rosto aceso e a conta das pernas. */
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -43,6 +43,29 @@ export function fuse(list) {
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     return g;
   }));
+}
+
+/** Metade de uma carcaça (frente ou costas), aberta como uma casca quebrada. */
+function half(geometry, side) {
+  const { position, normal, color } = geometry.attributes;
+  const keep = [];
+  for (let i = 0; i < position.count; i += 3) if ((position.getZ(i) + position.getZ(i + 1) + position.getZ(i + 2)) * side >= 0) keep.push(i, i + 1, i + 2);
+  const out = new THREE.BufferGeometry();
+  for (const [name, from] of Object.entries({ position, normal, color })) {
+    out.setAttribute(name, new THREE.Float32BufferAttribute(keep.flatMap((i) => [from.getX(i), from.getY(i), from.getZ(i)]), 3));
+  }
+  return out;
+}
+
+/**
+ * Peça blindada: inteira, sem a placa e as cascas que voam quando ela quebra.
+ * @param {Array} plate carcaça branca que solta
+ * @param {Array} frame o que aparece sempre (juntas, pescoço)
+ * @param {Array} inner miolo escuro que só aparece sem a placa
+ */
+export function armored(plate, frame, inner) {
+  const cover = fuse(plate);
+  return { full: fuse([...plate, ...frame]), bare: fuse([...frame, ...inner]), shards: [half(cover, 1), half(cover, -1)] };
 }
 
 /** Tela desenhada por `paint(ctx)`; `null` onde não há documento (testes no Node). */
@@ -140,6 +163,22 @@ export function legAngles(a, b, z, y, side = 1) {
   return { hip: Math.atan2(-z, -y) - side * top, knee: side * (Math.PI - cos(a, b, d)) };
 }
 
+const reach = new THREE.Vector3();
+/**
+ * Leva um pé ao alvo com o corpo em qualquer inclinação. A coxa precisa girar na ordem 'ZXY'.
+ * @param {THREE.Object3D} body osso que segura a perna
+ * @param {{upper: THREE.Object3D, lower: THREE.Object3D, a: number, b: number, side?: number}} leg
+ * @param {number} x alvo do tornozelo no espaço de quem segura `body` (m)
+ * @returns {number} giro total em x, para o pé ficar reto no chão
+ */
+export function plant(body, { upper, lower, a, b, side = 1 }, x, y, z) {
+  reach.set(x, y, z).sub(body.position).applyQuaternion(body.quaternion.clone().invert()).sub(upper.position);
+  const { hip, knee } = legAngles(a, b, reach.z, -Math.max(0.1, Math.hypot(reach.x, reach.y)), side);
+  upper.rotation.set(hip, 0, Math.atan2(reach.x, Math.max(0.05, -reach.y)));
+  lower.rotation.set(knee, 0, 0);
+  return hip + knee;
+}
+
 /**
  * Onde está um pé no ciclo da passada: apoiado, recua na velocidade do corpo; no ar, volta por cima.
  * @param {number} u fase 0..1
@@ -155,54 +194,6 @@ export function footAt(u, step, lift) {
 }
 /** Parte do ciclo com o pé no chão. */
 export const STANCE = 0.6;
-
-/** Material da carcaça, um por robô (pisca quando ele apanha). */
-export const bodyMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.05, emissive: '#ffffff', emissiveIntensity: 0 });
-
-/** Base comum dos três corpos: material próprio, malhas por osso e limpeza. */
-export class Rig {
-  constructor(def) {
-    this.def = def;
-    this.root = new THREE.Group();
-    this.tilt = new THREE.Group(); // tomba o corpo inteiro ao cair
-    this.tilt.scale.setScalar(def.scale);
-    this.root.add(this.tilt);
-    this.material = bodyMaterial();
-    this.glow = new THREE.MeshBasicMaterial({ color: def.accent, toneMapped: false });
-    this.phase = 0;
-    this.time = Math.random() * 10;
-  }
-
-  /** Osso com sua peça rígida (e a parte acesa, se houver). */
-  bone(parent, x, y, z, geometry, light) {
-    const node = new THREE.Group();
-    node.position.set(x, y, z);
-    if (geometry) {
-      const mesh = new THREE.Mesh(geometry, this.material);
-      mesh.castShadow = true;
-      node.add(mesh);
-    }
-    if (light) node.add(new THREE.Mesh(light, this.glow));
-    parent.add(node);
-    return node;
-  }
-
-  /** Luzes: `warn` = vai atacar; `off` = desligado; `flash` 0..1 = acabou de apanhar. */
-  lights({ warn, off, flash }) {
-    this.face.alert(warn);
-    this.face.mesh.visible = !off;
-    this.glow.color.set(off ? '#22262a' : warn ? ALERT : this.def.accent);
-    this.material.emissiveIntensity = flash * 0.3;
-  }
-
-  /** Libera só o que é deste robô; as malhas são compartilhadas. */
-  dispose() {
-    this.root.removeFromParent();
-    this.material.dispose();
-    this.glow.dispose();
-    this.face.dispose();
-  }
-}
 
 const kits = new Map();
 /** Malhas de um corpo, montadas uma vez por cor de acabamento. */

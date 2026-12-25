@@ -1,4 +1,4 @@
-/** Um inimigo: persegue, cerca, avisa, ataca, apanha, cai e desliga. */
+/** Um inimigo: persegue, cerca, avisa, ataca, cede ao golpe, voa, perde peças e se desmonta. */
 import * as THREE from 'three';
 import { lerpAngle } from '../player/math.js';
 import { ROSTER } from './roster.js';
@@ -9,10 +9,21 @@ import { Drone } from './drone.js';
 
 const BODIES = { humanoid: Humanoid, dog: Dog, drone: Drone };
 /** Duração dos estados que acabam sozinhos (s). */
-const LASTS = { enter: 0.55, strike: 0.26, hurt: 0.36, down: 1.25, rise: 0.55, dead: 2.6 };
+const LASTS = { enter: 0.55, strike: 0.26, hurt: 0.42, down: 1.5, rise: 0.7, dead: 0.3 };
+const CALM_DOWN = 0.95; // já parado no chão, levanta a partir daqui (s)
 const DROP = 7; // altura de onde entram (m)
 const NEAR = 3.4; // a partir daqui levanta a guarda (m)
 const ALTITUDE = { high: 1.95, low: 1.32 }; // voo normal e depois do tiro, ao alcance do braço
+/**
+ * O que quebra conforme o HP cai, na ordem e em partes iguais: placa mais perto do golpe, membro ou pescoço.
+ * O robô comum aguenta uns cinco golpes, então quase todo golpe arranca alguma coisa.
+ */
+const BREAKS = {
+  humanoid: ['plate', 'plate', 'limb', 'neck', 'plate'],
+  dog: ['plate', 'limb', 'plate', 'neck'],
+  drone: ['limb', 'plate'],
+  boss: ['plate', 'plate', 'plate', 'neck', 'plate', 'limb', 'plate', 'plate', 'plate'],
+};
 const probe = new THREE.Sphere(new THREE.Vector3(), 0.3);
 
 export class Enemy {
@@ -35,7 +46,11 @@ export class Enemy {
     this.t = 0;
     this.wait = 0.5 + Math.random() * 0.6; // até o próximo ataque
     this.flash = 0;
-    this.fall = 0;
+    this.breaks = [...BREAKS[this.def.boss ? 'boss' : this.def.kind]];
+    this.parts = this.breaks.length;
+    this.loose = []; // peças que acabaram de soltar, à espera de quem as faça voar
+    this.last = { x: 0, z: 0 }; // velocidade no quadro anterior
+    this.fizz = 0;
     this.taken = 0; // golpes seguidos contra a armadura
     this.landed = false; // o golpe deste ataque já acertou (ou o tiro já saiu)
     this.orbit = Math.random() < 0.5 ? -1 : 1;
@@ -66,39 +81,120 @@ export class Enemy {
   /**
    * Leva um golpe.
    * @param {number} damage
-   * @param {{x: number, z: number}} dir direção do empurrão
-   * @param {boolean} heavy derruba
+   * @param {{x: number, z: number}} dir direção do golpe
+   * @param {boolean} heavy arremessa
+   * @param {THREE.Vector3} [at] ponto do golpe no mundo
+   * @param {number} [power] força do arremesso (1 = normal)
    * @returns {boolean} acertou
    */
-  hit(damage, dir, heavy) {
+  hit(damage, dir, heavy, at = this.center(), power = 1) {
     if (!this.open) return false;
     this.hp = Math.max(0, this.hp - damage);
     this.flash = 1;
     this.taken++;
     const { armor, boss } = this.def;
     const holds = this.alive && armor > 0 && this.taken <= armor;
-    const force = holds ? 0.6 : heavy || !this.alive ? (boss ? 2.4 : 4.6) : 2;
-    this.push.set(dir.x * force, 0, dir.z * force);
-    if (!this.alive) this.go('dead');
-    else if (!holds) {
-      this.taken = 0;
-      this.go(heavy && !boss ? 'down' : 'hurt');
-      this.wait = Math.max(this.wait, 0.5);
+    this.rig.root.updateWorldMatrix(true, true);
+    this.blow = { dir: { x: dir.x, z: dir.z }, at: at.clone(), power, heavy };
+    this.rig.jolt(at, dir, (heavy ? 1.7 : 1.15) * power * (holds ? 0.6 : 1));
+    if (!this.alive) { this.shatter(); return true; }
+    this.damage(at, dir);
+    if (holds) { this.push.set(dir.x * 0.8, 0, dir.z * 0.8); return true; }
+    this.taken = 0;
+    this.wait = Math.max(this.wait, 0.5);
+    if (heavy) this.launch(boss ? 0.62 * power : power);
+    else {
+      this.push.set(dir.x * 2.6 * power, 0, dir.z * 2.6 * power);
+      this.go('hurt');
     }
     return true;
+  }
+
+  /** Quebra o que o HP perdido manda, começando pelo que está mais perto do golpe. */
+  damage(at, dir) {
+    const { rig } = this;
+    const due = Math.floor((1 - this.hp / this.def.hp) * (this.parts + 1));
+    while (this.breaks.length && this.parts - this.breaks.length < due) {
+      const what = this.breaks.shift();
+      if (what === 'plate') {
+        const node = rig.nearest(at, rig.plates.keys());
+        if (node) this.loose.push(...rig.shed(node));
+      } else if (what === 'limb') {
+        const node = rig.limb(at);
+        if (node) this.loose.push(...rig.detach(node));
+      } else rig.crack(dir.x * Math.cos(this.yaw) - dir.z * Math.sin(this.yaw) > 0 ? -1 : 1);
+    }
+  }
+
+  /** Sai do chão na direção do golpe, de corpo mole. */
+  launch(power) {
+    this.go('down');
+    this.air = power;
+  }
+
+  /** Último golpe: placas e membros se separam. */
+  shatter() {
+    const { rig } = this;
+    this.go('dead');
+    for (const node of [...rig.plates.keys()].filter((n) => n === rig.spine || n === rig.body || Math.random() < 0.3)) this.loose.push(...rig.shed(node));
+    for (const node of rig.fragments()) this.loose.push(...rig.detach(node));
+  }
+
+  /** Entrega as peças que soltaram desde a última chamada. */
+  drop() { return this.loose.splice(0); }
+
+  /** Voo e queda: o corpo mole manda, e a posição do inimigo vai junto. */
+  tumble(dt, { octree, clank }) {
+    const { rig, def } = this;
+    if (!rig.soft) {
+      const { dir, at } = this.blow, f = this.air;
+      const near = new THREE.Vector3();
+      const middle = this.center();
+      // tomba para trás no ar: as costas vão na frente e os pés sobem
+      const spin = new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar((def.kind === 'humanoid' ? 3.6 : 5.5) * Math.min(1.2, f));
+      rig.limp(octree, (p) => {
+        // quem está perto do golpe sai mais rápido: é isso que faz o corpo girar no ar
+        const close = Math.exp(-near.subVectors(p, at).lengthSq() / 0.12);
+        const out = (3.7 + 2 * close) * f;
+        return new THREE.Vector3(dir.x * out, (2.9 + 0.6 * close) * f, dir.z * out).add(spin.clone().cross(near.subVectors(p, middle)));
+      });
+      this.vel.set(0, 0, 0);
+      this.push.set(0, 0, 0);
+    }
+    rig.soft.step(dt, clank);
+    rig.whirl?.(dt, 0.12);
+    const body = rig.follow();
+    const { x, z } = body.position;
+    if (walkable(x, z)) this.safe.set(x, 0, z);
+    this.pos.set(this.safe.x, floorAt(this.safe.x, this.safe.z), this.safe.z);
+    if (def.kind === 'drone') this.fly = Math.max(0.1, body.position.y - this.pos.y);
+    if (this.t < CALM_DOWN || (this.t < LASTS.down && rig.soft.speed > 0.5)) { this.place(); rig.follow(); return; }
+    this.yaw = rig.heading(body.quaternion);
+    this.go('rise');
+    this.place();
+    rig.firm(body);
   }
 
   /**
    * Um quadro.
    * @param {number} dt segundos
    * @param {{feet: THREE.Vector3, turn: boolean, octree: object, crowd: Enemy[],
-   *   strike: (enemy: Enemy) => void, shoot: (enemy: Enemy) => void}} ctx `turn` = é a vez dele de atacar
+   *   strike: (enemy: Enemy) => void, shoot: (enemy: Enemy) => void, clank?: (at: THREE.Vector3, speed: number) => void,
+   *   fizz?: (at: THREE.Vector3) => void}} ctx `turn` = é a vez dele de atacar; `clank` = bateu na parede ou no chão; `fizz` = fio solto
    */
   update(dt, ctx) {
+    if (!(dt >= 0)) return; // tempo inválido estragaria a posição para sempre
     this.t += dt;
     this.wait -= dt;
     this.flash = Math.max(0, this.flash - dt * 6);
     const { def, state } = this;
+    this.leak(dt, ctx);
+    if (state === 'dead') return;
+    if (state === 'down') {
+      this.tumble(dt, ctx);
+      this.shine();
+      return;
+    }
     const dx = ctx.feet.x - this.pos.x, dz = ctx.feet.z - this.pos.z;
     const dist = Math.hypot(dx, dz) || 1e-3;
     const face = Math.atan2(dx, dz);
@@ -118,26 +214,42 @@ export class Enemy {
       // drone superaquecido desce e se aproxima: é a hora de bater nele
       if (def.kind === 'drone' && dist > 1.15) Object.assign(want, { x: (dx / dist) * def.speed, z: (dz / dist) * def.speed });
       if (this.t >= def.rest) this.go('chase');
-    } else if (state === 'down' ? this.t >= LASTS.down : false) this.go('rise');
-    else if ((state === 'enter' || state === 'hurt' || state === 'rise') && this.t >= LASTS[state]) this.go('chase');
+    } else if ((state === 'enter' || state === 'hurt' || state === 'rise') && this.t >= LASTS[state]) this.go('chase');
 
-    const lying = ['down', 'dead'].includes(this.state);
-    this.fall += (Number(lying) - this.fall) * (1 - Math.exp(-dt * (lying ? 9 : 6)));
-    if (!lying && this.fall < 0.01) this.fall = 0;
-    if (!lying && this.state !== 'enter') this.yaw = lerpAngle(this.yaw, face, 1 - Math.exp(-turning * dt));
+    if (this.state !== 'enter') this.yaw = lerpAngle(this.yaw, face, 1 - Math.exp(-(state === 'rise' ? 4 : turning) * dt));
     if (def.kind === 'drone') {
-      const floor = lying ? 0.18 : this.state === 'recover' || this.state === 'hurt' ? ALTITUDE.low : ALTITUDE.high;
-      this.fly += (floor - this.fly) * (1 - Math.exp(-dt * (lying ? 6 : 3.2)));
+      const floor = this.state === 'recover' || this.state === 'hurt' ? ALTITUDE.low : ALTITUDE.high;
+      this.fly += (floor - this.fly) * (1 - Math.exp(-dt * 3.2));
     }
     this.move(dt, want, ctx, dist, dx, dz);
 
-    const f = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    // o empurrão também conta: os pés dão passos para trás em vez de escorregar
+    const vx = this.vel.x + this.push.x, vz = this.vel.z + this.push.z;
+    const rate = dt > 1e-4 ? 1 / dt : 0;
+    const limit = (a) => Math.max(-22, Math.min(22, a * rate));
+    const ax = limit(this.vel.x - this.last.x), az = limit(this.vel.z - this.last.z);
+    this.last = { x: this.vel.x, z: this.vel.z };
+    const k = Math.min(1, this.t / (this.state === 'windup' ? def.windup : this.state === 'recover' ? def.rest : LASTS[this.state] ?? 1));
     this.rig.animate(dt, {
-      state: this.state, k: Math.min(1, this.t / (this.state === 'windup' ? def.windup : this.state === 'recover' ? def.rest : LASTS[this.state] ?? 1)),
-      ahead: this.vel.x * f.x + this.vel.z * f.z, aside: this.vel.x * f.z - this.vel.z * f.x, fight: dist < NEAR, fall: this.fall,
+      state: this.state, k, fight: dist < NEAR, ahead: vx * sin + vz * cos, aside: vx * cos - vz * sin,
+      pull: { z: ax * sin + az * cos, x: ax * cos - az * sin },
     });
-    this.rig.lights({ warn: this.state === 'windup' || this.state === 'strike', off: this.state === 'dead' && this.t > 0.25, flash: this.flash });
+    if (this.state === 'rise') this.rig.settle(1 - Math.min(1, k / 0.75) ** 2 * (3 - 2 * Math.min(1, k / 0.75)));
+    else this.rig.settle(0);
+    this.shine();
     this.place();
+  }
+
+  /** Luzes do quadro. */
+  shine() { this.rig.lights({ warn: this.state === 'windup' || this.state === 'strike', off: this.state === 'down' && this.t < 0.5 && Math.sin(this.t * 60) > 0, flash: this.flash }); }
+
+  /** Miolo à mostra solta faísca de tempos em tempos; quanto mais quebrado, mais vezes. */
+  leak(dt, ctx) {
+    const { wounds } = this.rig;
+    if (!this.alive || !wounds.length || (this.fizz -= dt) > 0) return;
+    this.fizz = (0.35 + Math.random() * 1.1) / Math.min(3, wounds.length);
+    ctx.fizz?.(wounds[Math.floor(Math.random() * wounds.length)].getWorldPosition(new THREE.Vector3()), this.hp < this.def.hp * 0.45);
   }
 
   /** Persegue pelo caminho; perto, cerca o jogador até chegar a vez de atacar. */
@@ -186,17 +298,15 @@ export class Enemy {
     vel.z += (want.z - vel.z) * grip;
     push.multiplyScalar(Math.exp(-dt * 5));
     let x = pos.x + (vel.x + push.x) * dt, z = pos.z + (vel.z + push.z) * dt;
-    if (this.state !== 'dead' && this.state !== 'down') {
-      for (const other of crowd) {
-        if (other === this || !other.alive || (other.def.kind === 'drone') !== (def.kind === 'drone')) continue;
-        const ox = x - other.pos.x, oz = z - other.pos.z;
-        const d = Math.hypot(ox, oz) || 1e-3;
-        const room = def.radius + other.def.radius + 0.12;
-        if (d < room) { x += (ox / d) * (room - d) * 0.5; z += (oz / d) * (room - d) * 0.5; }
-      }
-      const body = def.radius + (def.kind === 'drone' ? 0.25 : 0.3);
-      if (dist < body) { x -= (dx / dist) * (body - dist); z -= (dz / dist) * (body - dist); }
+    for (const other of crowd) {
+      if (other === this || !other.alive || (other.def.kind === 'drone') !== (def.kind === 'drone')) continue;
+      const ox = x - other.pos.x, oz = z - other.pos.z;
+      const d = Math.hypot(ox, oz) || 1e-3;
+      const room = def.radius + other.def.radius + 0.12;
+      if (d < room) { x += (ox / d) * (room - d) * 0.5; z += (oz / d) * (room - d) * 0.5; }
     }
+    const body = def.radius + (def.kind === 'drone' ? 0.25 : 0.3);
+    if (dist < body) { x -= (dx / dist) * (body - dist); z -= (dz / dist) * (body - dist); }
     // esfera na altura do corpo, longe do piso: só parede, poste e muro contam
     const mid = def.kind === 'drone' ? Math.max(0.5, this.fly) : def.kind === 'dog' ? 0.5 : 0.95;
     for (let i = 0; i < 2; i++) {
@@ -214,12 +324,11 @@ export class Enemy {
     pos.y += (floorAt(x, z) - pos.y) * (1 - Math.exp(-dt * 16));
   }
 
-  /** Leva o corpo visível ao lugar; ao entrar, cai do céu; ao sumir, encolhe. */
+  /** Leva o corpo visível ao lugar; ao entrar, cai do céu. */
   place() {
     const { root } = this.rig;
     const falling = this.state === 'enter' ? DROP * (1 - Math.min(1, this.t / LASTS.enter) ** 2) : 0;
     root.position.set(this.pos.x, this.pos.y + this.fly + falling, this.pos.z);
     root.rotation.y = this.yaw;
-    root.scale.setScalar(this.state === 'dead' ? Math.max(0.001, Math.min(1, (LASTS.dead - this.t) / 0.4)) : 1);
   }
 }

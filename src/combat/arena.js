@@ -23,6 +23,12 @@ export function walkable(x, z) {
   return inAlley(x, z, 0.1);
 }
 
+/** Há parede ou poste a menos de `r` metros? Evita consultar a colisão no meio do beco e da pista. */
+export function nearWall(x, z, r) {
+  const { e } = toAvenue(x, z);
+  return e < -ROAD0 && e > -ROAD1 ? false : e <= 0.3 || !inAlley(x, z, -r);
+}
+
 /** Ponto da linha central a `s` metros da boca. */
 export function alleyPoint(s) {
   let left = Math.min(ALLEY_LENGTH, Math.max(0, s));
