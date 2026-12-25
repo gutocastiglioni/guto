@@ -82,7 +82,7 @@ async function start() {
   scene.add(character.root);
   character.ground = groundAt;
   const player = new PlayerController(octree, spawn, yaw + Math.PI);
-  const rig = new CameraRig(camera, [octree, opaque], yaw);
+  const rig = new CameraRig(camera, [octree, opaque], yaw, character.limbs);
   const input = new Input(renderer.domElement, hud.touch);
   const items = new Items(octree, ALLEY);
   scene.add(items.root);
