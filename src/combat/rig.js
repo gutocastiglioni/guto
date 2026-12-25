@@ -1,7 +1,7 @@
 /** Base dos três corpos: ossos, molas que cedem ao golpe, placas que soltam e o corpo mole do arremesso. */
 import * as THREE from 'three';
-import { ALERT } from './parts.js';
-import { Soft } from './physics.js';
+import { ALERT, plant } from './parts.js';
+import { Soft, turnOf } from './physics.js';
 
 /** Material da carcaça, um por robô (pisca quando ele apanha). */
 const bodyMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.05, emissive: '#ffffff', emissiveIntensity: 0 });
@@ -11,6 +11,7 @@ const MOST = 1.15; // quanto uma junta cede (rad)
 const LAG = 0.55; // quanto a peça de fora fica para trás quando a de dentro é empurrada
 const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const turn = new THREE.Quaternion(), back = new THREE.Quaternion();
+const EAST = new THREE.Vector3(1, 0, 0);
 
 export class Rig {
   constructor(def) {
@@ -26,6 +27,8 @@ export class Rig {
     this.springs = new Map(); // osso → mola
     this.plates = new Map(); // osso → placa ainda inteira
     this.lost = new Set(); // ossos que já caíram
+    this.soles = []; // [osso, altura mínima, ponto dele] que não podem atravessar o piso ao levantar
+    this.gait = { ahead: 0, aside: 0 }; // velocidade que os pés acompanham (m/s)
     this.wounds = []; // ossos com o miolo à mostra (soltam faísca)
     this.knock = { p: new THREE.Vector3(), v: new THREE.Vector3() }; // o corpo todo cede com os pés no lugar
   }
@@ -194,31 +197,42 @@ export class Rig {
     });
     const both = sticks.filter(([p, q]) => at(p) >= 0 && at(q) >= 0).map(([p, q, least]) => [at(p), at(q), least]);
     this.soft = new Soft(octree, list, both, (all) => joints?.((n) => all[at(n)]?.p));
-    this.soft.pose = { names, core, chains: chains.filter(({ to }) => at(to) >= 0) };
+    const kept = chains.filter(({ to }) => at(to) >= 0);
+    this.soft.pose = { names, core, chains: kept, was: new Map(kept.map(({ node }) => [node, node.getWorldQuaternion(new THREE.Quaternion())])) };
   }
 
   /** Leva os ossos ao corpo mole. */
   follow() {
     const { soft } = this;
-    const { names, core, chains } = soft.pose;
+    const { names, core, chains, was } = soft.pose;
     const P = Object.fromEntries(names.map((n, i) => [n, soft.at(i)]));
-    const world = new Map(); // osso → giro no mundo
+    const world = new Map(), place = new Map(); // osso → giro e lugar no mundo
     this.frame.updateWorldMatrix(true, false);
     const { node, position, quaternion } = core(P);
     this.frame.getWorldQuaternion(back);
     node.position.copy(this.frame.worldToLocal(position));
     node.quaternion.copy(back.clone().invert().multiply(quaternion));
     world.set(node, quaternion);
-    for (const { node: bone, from, to, rest, turned } of chains) {
+    place.set(node, position);
+    for (const { node: bone, to, rest, turned } of chains) {
       const parent = world.get(bone.parent);
+      const start = bone.position.clone().multiplyScalar(this.def.scale).applyQuaternion(parent).add(place.get(bone.parent));
+      place.set(bone, start);
       let q;
       if (turned) q = turned(P);
       else {
-        const start = typeof from === 'function' ? from(P) : P[from];
-        a.set(...rest).normalize().applyQuaternion(parent);
         b.subVectors(P[to], start).normalize();
-        q = new THREE.Quaternion().setFromUnitVectors(a, b).multiply(parent);
+        // segue o giro que o osso já tinha, para não virar de uma vez em torno dele mesmo
+        const last = was.get(bone);
+        a.set(...rest).normalize().applyQuaternion(last);
+        q = new THREE.Quaternion().setFromUnitVectors(a, b).multiply(last);
+        // e volta aos poucos ao alinhamento com o corpo, quando dá para saber qual é
+        c.copy(EAST).applyQuaternion(parent);
+        const along = c.dot(b);
+        c.addScaledVector(b, -along);
+        if (c.lengthSq() > 0.05) q.slerp(turnOf(c, b).multiply(turnOf(EAST, a.set(...rest)).invert()), 0.12 * (1 - along * along));
       }
+      was.set(bone, q);
       world.set(bone, q);
       bone.quaternion.copy(parent.clone().invert().multiply(q));
     }
@@ -232,6 +246,7 @@ export class Rig {
     core.position.copy(this.frame.worldToLocal(position.clone()));
     core.quaternion.copy(this.frame.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(quaternion));
     this.fallen = new Map(this.moving.filter((n) => !this.lost.has(n)).map((n) => [n, { p: n.position.clone(), q: n.quaternion.clone() }]));
+    this.landed = this.standing().map((leg) => ({ leg, foot: this.within(leg.lower, [0, -leg.b, 0]) }));
     this.soft = null;
     for (const s of this.springs.values()) { s.v.set(0, 0, 0); s.p.set(0, 0, 0); }
   }
@@ -240,10 +255,48 @@ export class Rig {
   settle(k) {
     if (!this.fallen) return;
     if (k <= 0) { this.fallen = null; return; }
-    for (const [node, { p, q }] of this.fallen) {
-      node.position.lerp(p, k);
-      node.quaternion.slerp(q, k);
+    const feet = this.landed.map(({ leg, foot }) => this.within(leg.lower, [0, -leg.b, 0]).lerp(foot, k));
+    const thighs = new Set(this.landed.flatMap(({ leg }) => [leg.upper, leg.lower]));
+    for (const [node, was] of this.fallen) {
+      if (thighs.has(node)) continue;
+      node.position.lerp(was.p, k);
+      glide(node.quaternion, was.q, k, was);
     }
+    // os pés vão pelo chão até o lugar deles, e o corpo sobe por cima
+    const early = Math.max(0, (k - 0.7) / 0.3);
+    this.landed.forEach(({ leg }, i) => {
+      plant(this.core, leg, feet[i].x, feet[i].y, feet[i].z);
+      for (const node of [leg.upper, leg.lower]) glide(node.quaternion, this.fallen.get(node).q, early, this.fallen.get(node));
+    });
+    this.clear();
+  }
+
+  /** Pernas que ainda estão no corpo. */
+  standing() { return (this.legs ?? []).filter(({ upper }) => !this.lost.has(upper)); }
+
+  /** Onde está um ponto de um osso, no espaço do corpo (y = 0 é o piso). */
+  within(node, offset) {
+    const p = new THREE.Vector3(...offset);
+    for (let o = node; o !== this.frame; o = o.parent) p.applyQuaternion(o.quaternion).add(o.position);
+    return p;
+  }
+
+  /** Sobe o corpo o bastante para nada atravessar o piso. */
+  clear() {
+    let up = 0;
+    for (const [node, least, offset = [0, 0, 0]] of this.soles) {
+      if (this.lost.has(node)) continue;
+      up = Math.max(up, least - this.within(node, offset).y);
+    }
+    this.core.position.y += up;
+  }
+
+  /** Velocidade para as pernas: segue a do corpo sem trancos, para o pé não saltar quando um golpe a inverte. */
+  stride(dt, { ahead, aside }) {
+    const k = 1 - Math.exp(-dt * 13);
+    this.gait.ahead += (ahead - this.gait.ahead) * k;
+    this.gait.aside += (aside - this.gait.aside) * k;
+    return this.gait;
   }
 
   /** Luzes: `warn` = vai atacar; `off` = desligado; `flash` 0..1 = acabou de apanhar. */
@@ -263,4 +316,17 @@ export class Rig {
   }
 }
 
-
+/**
+ * Leva `now` até `from` na fração `k`, sempre pelo mesmo lado: trocar de lado no meio viraria o osso de uma vez.
+ * @param {{last?: THREE.Quaternion}} memory pose do quadro anterior deste osso
+ */
+function glide(now, from, k, memory) {
+  const to = now.clone();
+  if (to.dot(memory.last ?? from) < 0) to.set(-to.x, -to.y, -to.z, -to.w);
+  memory.last = to;
+  const half = Math.acos(Math.min(1, Math.max(-1, to.dot(from))));
+  const sin = Math.sin(half);
+  if (sin < 1e-3) return;
+  const [i, j] = [Math.sin((1 - k) * half) / sin, Math.sin(k * half) / sin];
+  now.set(to.x * i + from.x * j, to.y * i + from.y * j, to.z * i + from.z * j, to.w * i + from.w * j).normalize();
+}

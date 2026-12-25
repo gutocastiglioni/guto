@@ -90,6 +90,6 @@ export class Drone extends Rig {
   /** Hélices perdem o giro na queda e retomam ao levantar. */
   whirl(dt, want) {
     this.spin += (want - this.spin) * (1 - Math.exp(-dt * 5));
-    this.rotors.forEach(({ blades }, i) => { blades.rotation.y += dt * (i % 3 ? -46 : 46) * this.spin; });
+    this.rotors.forEach(({ blades }, i) => { if (!this.lost.has(blades)) blades.rotation.y += dt * (i % 3 ? -46 : 46) * this.spin; });
   }
 }

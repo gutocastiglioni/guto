@@ -63,6 +63,7 @@ const strips = times.map((t, i) => {
   enemy.wait = 99;
   for (let k = 0; k < 40; k++) step();
   hits.filter(Boolean).forEach((h, k, list) => {
+    if (!enemy.alive || !blows[h]) return;
     const [damage, heavy, y] = blows[h];
     while (!enemy.open) step();
     const at = enemy.center();

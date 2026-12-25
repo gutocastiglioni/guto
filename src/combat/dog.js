@@ -48,6 +48,7 @@ export class Dog extends Rig {
       return { upper, lower: this.bone(upper, 0, -LEG, 0, g.lower), a: LEG, b: LEG, side: -1, x, z, offset, i };
     });
     this.core = this.body;
+    this.soles = [...this.legs.flatMap(({ lower }) => [[lower, 0.035], [lower, PAW, [0, -LEG, 0]]]), [this.head, 0.08]];
     this.moving = [this.body, this.head, ...this.legs.flatMap(({ upper, lower }) => [upper, lower])];
     this.spring(this.body, [0, 0.03, 0], 0.6);
     this.spring(this.head, [0, 0.08, 0.07], 1.2);
@@ -71,13 +72,13 @@ export class Dog extends Rig {
   skeleton() {
     const points = { nose: [this.head, [0, 0.07, 0.15], 0.08] };
     const sticks = [['h0', 'h1'], ['h2', 'h3'], ['h0', 'h2'], ['h1', 'h3'], ['h0', 'h3'], ['h1', 'h2'], ['nose', 'h0', 0.8], ['nose', 'h1', 0.8], ['nose', 'h2', 0.85], ['nose', 'h3', 0.85]];
-    const chains = [{ node: this.head, from: (P) => P.h0.clone().add(P.h1).multiplyScalar(0.5), to: 'nose', rest: [0, 0.11, 0.26] }];
+    const chains = [{ node: this.head, to: 'nose', rest: [0, 0.07, 0.15] }];
     for (const { upper, lower, i, x, z } of this.legs) {
       points[`h${i}`] = [this.body, [0.13 * x, 0, 0.23 * z], 0.085];
       points[`k${i}`] = [lower, [0, 0, 0], 0.035];
       points[`f${i}`] = [lower, [0, -LEG, 0], 0.03];
       sticks.push([`h${i}`, `k${i}`], [`k${i}`, `f${i}`], [`h${i}`, `f${i}`, 0.4]);
-      chains.push({ node: upper, from: `h${i}`, to: `k${i}`, rest: [0, -1, 0] }, { node: lower, from: `k${i}`, to: `f${i}`, rest: [0, -1, 0] });
+      chains.push({ node: upper, to: `k${i}`, rest: [0, -1, 0] }, { node: lower, to: `f${i}`, rest: [0, -1, 0] });
     }
     return {
       points, sticks, chains,
@@ -95,7 +96,9 @@ export class Dog extends Rig {
   }
 
   /** Mesmos parâmetros do humanoide. */
-  animate(dt, { state, k, ahead, aside, fight, pull = { x: 0, z: 0 } }) {
+  animate(dt, s) {
+    const { state, k, fight, pull = { x: 0, z: 0 } } = s;
+    const { ahead, aside } = this.stride(dt, s);
     const speed = Math.hypot(ahead, aside);
     const step = Math.min(0.42, 0.12 + 0.09 * speed);
     if (state !== 'strike') this.phase += (dt * speed * STANCE) / step;
@@ -117,6 +120,7 @@ export class Dog extends Rig {
     this.bend(this.head);
     const dir = speed > 0.01 ? { z: ahead / speed, x: aside / speed } : { z: 0, x: 0 };
     for (const leg of this.legs) {
+      if (this.lost.has(leg.upper)) continue;
       const { along, up } = footAt(this.phase + leg.offset, step, 0.07);
       const reach = air * (leg.z > 0 ? 0.2 : -0.24);
       plant(this.body, leg, 0.155 * leg.x + along * dir.x * moving, PAW + up * moving + air * 0.48, 0.23 * leg.z + along * dir.z * moving + reach);

@@ -21,7 +21,7 @@ const ALTITUDE = { high: 1.95, low: 1.32 }; // voo normal e depois do tiro, ao a
 const BREAKS = {
   humanoid: ['plate', 'plate', 'limb', 'neck', 'plate'],
   dog: ['plate', 'limb', 'plate', 'neck'],
-  drone: ['plate', 'limb'],
+  drone: ['limb', 'plate'],
   boss: ['plate', 'plate', 'plate', 'neck', 'plate', 'limb', 'plate', 'plate', 'plate'],
 };
 const probe = new THREE.Sphere(new THREE.Vector3(), 0.3);
@@ -183,6 +183,7 @@ export class Enemy {
    *   fizz?: (at: THREE.Vector3) => void}} ctx `turn` = é a vez dele de atacar; `clank` = bateu na parede ou no chão; `fizz` = fio solto
    */
   update(dt, ctx) {
+    if (!(dt >= 0)) return; // tempo inválido estragaria a posição para sempre
     this.t += dt;
     this.wait -= dt;
     this.flash = Math.max(0, this.flash - dt * 6);

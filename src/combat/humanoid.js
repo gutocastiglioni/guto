@@ -91,6 +91,7 @@ export class Humanoid extends Rig {
       return { upper, lower, foot: this.bone(lower, 0, -SHIN, 0, g.foot), a: THIGH, b: SHIN, s };
     });
     this.core = this.hips;
+    this.soles = [...this.legs.flatMap(({ lower, foot }) => [[foot, 0.07], [lower, 0.06]]), ...this.arms.map(({ fore }) => [fore, 0.05]), [this.head, 0.1]];
     this.moving = [this.hips, this.spine, this.head, ...this.arms.flatMap(Object.values), ...this.legs.flatMap(({ upper, lower, foot }) => [upper, lower, foot])];
     this.spring(this.hips, [0, 0.05, 0], 0.45);
     this.spring(this.spine, [0, 0.24, 0], 0.8);
@@ -133,7 +134,7 @@ export class Humanoid extends Rig {
     const mid = (p, q) => p.clone().add(q).multiplyScalar(0.5);
     const { scale } = this.def;
     const up = (P) => mid(P.sl, P.sr).sub(mid(P.hl, P.hr));
-    const chain = (node, from, to, rest = [0, -1, 0]) => ({ node, from, to, rest });
+    const chain = (node, to, rest = [0, -1, 0]) => ({ node, to, rest });
     return {
       points: {
         hl: [this.hips, [0.09, -0.04, 0], 0.1], hr: [this.hips, [-0.09, -0.04, 0], 0.1],
@@ -164,9 +165,9 @@ export class Humanoid extends Rig {
       },
       chains: [
         { node: this.spine, to: 'sl', turned: (P) => turnOf(P.sl.clone().sub(P.sr), up(P)) },
-        chain(this.head, (P) => mid(P.sl, P.sr).addScaledVector(up(P).normalize(), 0.12 * scale), 'top', [0, 1, 0]),
-        chain(L.upper, 'sl', 'el'), chain(L.fore, 'el', 'wl'), chain(R.upper, 'sr', 'er'), chain(R.fore, 'er', 'wr'),
-        chain(l.upper, 'hl', 'kl'), chain(l.lower, 'kl', 'fl'), chain(r.upper, 'hr', 'kr'), chain(r.lower, 'kr', 'fr'),
+        chain(this.head, 'top', [0, 1, 0]),
+        chain(L.upper, 'el'), chain(L.fore, 'wl'), chain(R.upper, 'er'), chain(R.fore, 'wr'),
+        chain(l.upper, 'kl'), chain(l.lower, 'fl'), chain(r.upper, 'kr'), chain(r.lower, 'fr'),
       ],
     };
   }
@@ -199,7 +200,8 @@ export class Humanoid extends Rig {
    *   k = 0..1 do estado; ahead/aside = velocidade no referencial do corpo (m/s); fight = perto do alvo; pull = aceleração do corpo
    */
   animate(dt, s) {
-    const { state, ahead, aside, fight, pull = { x: 0, z: 0 } } = s;
+    const { state, fight, pull = { x: 0, z: 0 } } = s;
+    const { ahead, aside } = this.stride(dt, s);
     const { scale } = this.def;
     const speed = Math.hypot(ahead, aside) / scale;
     const step = Math.min(0.72, 0.2 + 0.24 * speed);
@@ -224,11 +226,13 @@ export class Humanoid extends Rig {
     this.spine.rotation.set(p.lean * 0.85, p.twist, over * 0.07);
     this.head.rotation.set(p.nod - p.lean * 0.7, -(p.twist + p.hip) * 0.85, 0);
     const [L, R] = this.arms;
-    L.upper.rotation.set(p.lx, 0, p.lz);
-    L.fore.rotation.set(p.le, 0, 0);
-    R.upper.rotation.set(p.rx, 0, p.rz);
-    R.fore.rotation.set(p.re, 0, 0);
-    for (const node of [this.spine, this.head, L.upper, L.fore, R.upper, R.fore]) if (!this.lost.has(node)) this.bend(node);
+    for (const [node, x, z] of [[L.upper, p.lx, p.lz], [L.fore, p.le, 0], [R.upper, p.rx, p.rz], [R.fore, p.re, 0]]) {
+      if (this.lost.has(node)) continue; // braço caído já não é deste corpo
+      node.rotation.set(x, 0, z);
+      this.bend(node);
+    }
+    this.bend(this.spine);
+    this.bend(this.head);
 
     const dir = speed > 0.01 ? { z: ahead / scale / speed, x: aside / scale / speed } : { z: 0, x: 0 };
     this.legs.forEach((leg, i) => {

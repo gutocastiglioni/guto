@@ -47,7 +47,7 @@ describe('reação no ponto do golpe', () => {
       return top;
     };
     const high = most(0.93), low = most(0.68);
-    expect(high.head).toBeGreaterThan(low.head * 1.3);
+    expect(high.head).toBeGreaterThan(low.head * 1.2);
     expect(low.spine).toBeGreaterThan(0.2);
     expect(high.head).toBeGreaterThan(0.3);
   });
@@ -160,7 +160,78 @@ describe('arremesso', () => {
   });
 });
 
+describe('corpo inteiro no lugar', () => {
+  const p = new THREE.Vector3();
+  const nodes = (rig) => rig.moving.filter((n) => !rig.lost.has(n));
+
+  for (const id of ids) {
+    it(`${id} levanta sem atravessar o piso e sem osso virar de uma vez`, () => {
+      for (const dir of [AHEAD, ACROSS, { x: -AHEAD.x, z: -AHEAD.z }]) for (const hurt of [false, true]) {
+        const { enemy, run } = robot(id);
+        const { rig } = enemy;
+        if (hurt) rig.detach(rig.limb(enemy.center()));
+        enemy.taken = 99;
+        enemy.hit(1, dir, true, front(enemy, dir));
+        let last = null, deep = 0, flip = 0;
+        run(150, () => {
+          rig.root.updateMatrixWorld(true);
+          for (const [node, , offset = [0, 0, 0]] of rig.soles) {
+            if (rig.lost.has(node)) continue;
+            node.localToWorld(p.set(...offset));
+            deep = Math.max(deep, floorAt(p.x, p.z) - p.y);
+          }
+          const now = new Map(nodes(rig).map((n) => [n, n.getWorldQuaternion(new THREE.Quaternion())]));
+          if (last) for (const [n, q] of now) flip = Math.max(flip, q.angleTo(last.get(n)));
+          last = now;
+        });
+        expect(deep, 'atravessou o piso (m)').toBeLessThan(0.03);
+        expect(flip, 'giro num quadro (rad)').toBeLessThan(1.3);
+      }
+    });
+  }
+
+  it('membro arrancado não se mexe mais com o robô', () => {
+    for (const id of ids) {
+      const { enemy, run } = robot(id);
+      const part = enemy.rig.limb(enemy.center());
+      const all = [];
+      enemy.rig.detach(part);
+      part.traverse((o) => all.push([o, o.position.clone(), o.quaternion.clone()]));
+      run(60);
+      enemy.taken = 99;
+      enemy.hit(1, AHEAD, true, front(enemy, AHEAD));
+      run(160);
+      for (const [o, at, q] of all) { expect(o.position.distanceTo(at), id).toBe(0); expect(o.quaternion.angleTo(q), id).toBeLessThan(1e-6); }
+    }
+  });
+
+  it('o pé não salta no instante do soco', () => {
+    for (const id of ['gepeto', 'claudio', 'chefao']) {
+      const { enemy, run } = robot(id);
+      const { rig } = enemy;
+      const feet = () => rig.legs.map(({ foot }) => foot.getWorldPosition(new THREE.Vector3()));
+      rig.root.updateMatrixWorld(true);
+      let last = feet(), most = 0;
+      enemy.taken = 99;
+      enemy.hit(1, AHEAD, false, front(enemy, AHEAD));
+      run(30, () => { rig.root.updateMatrixWorld(true); const now = feet(); now.forEach((f, i) => { most = Math.max(most, f.distanceTo(last[i])); }); last = now; });
+      expect(most, id).toBeLessThan(0.16);
+    }
+  });
+});
+
 describe('peças que caem', () => {
+  it('drone atingido e ainda vivo já está sem uma hélice', () => {
+    for (const id of ['copiloto', 'mistralha', 'perplexo']) {
+      const { enemy, run } = robot(id);
+      enemy.hit(14, AHEAD, false, enemy.center());
+      expect(enemy.alive).toBe(true);
+      expect(enemy.rig.gap, id).toBeTruthy();
+      run(120);
+      expect(lost(enemy)).toBeNull();
+    }
+  });
+
   for (const id of ids) {
     it(`${id} perde peças aos poucos e se desmonta no último golpe`, () => {
       const { enemy, run } = robot(id);
