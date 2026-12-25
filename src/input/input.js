@@ -3,8 +3,8 @@ import { createPadReader, IDLE } from './gamepad.js';
 // giro da câmera com o analógico direito todo inclinado (rad/s)
 const LOOK_YAW = 2.8;
 const LOOK_PITCH = 1.8;
-// teclas dos golpes e de pegar/soltar
-const ACTION_KEYS = { KeyF: 'punch', KeyG: 'kick', KeyE: 'grab' };
+// teclas dos golpes, da esquiva e de pegar/soltar
+const ACTION_KEYS = { KeyF: 'punch', KeyG: 'kick', KeyE: 'grab', KeyQ: 'dodge' };
 // botões do mouse: esquerdo soca, direito chuta
 const MOUSE_ACTIONS = { 0: 'punch', 2: 'kick' };
 const DRAG = 6; // px: acima disto o clique com o mouse solto foi para olhar, não para socar
@@ -17,7 +17,7 @@ export class Input {
   /**
    * @param {HTMLElement} surface elemento que recebe mouse/toque (canvas)
    * @param {{stick:HTMLElement, knob:HTMLElement, jump:HTMLElement, run:HTMLElement,
-   *   punch:HTMLElement, kick:HTMLElement, grab:HTMLElement}} touchUi
+   *   punch:HTMLElement, kick:HTMLElement, dodge:HTMLElement, grab:HTMLElement}} touchUi
    */
   constructor(surface, touchUi) {
     this.keys = new Set();
@@ -89,7 +89,7 @@ export class Input {
 
   /** Joystick à esquerda, arrasto para olhar no resto da tela, botões de pular/correr. */
   bindTouch(surface) {
-    const { stick, knob, jump, run, punch, kick, grab } = this.ui;
+    const { stick, knob, jump, run, punch, kick, dodge, grab } = this.ui;
     let R = 50;
     const setKnob = () => { knob.style.transform = `translate(${this.stick.x * R}px, ${-this.stick.y * R}px)`; };
 
@@ -122,7 +122,7 @@ export class Input {
     // ativação por teclado/acessibilidade (click sem ponteiro tem detail 0)
     jump.addEventListener('click', (e) => { if (e.detail === 0) this.jumpQueued = true; });
     run.addEventListener('click', (e) => { if (e.detail === 0) toggleRun(); });
-    for (const [name, button] of Object.entries({ punch, kick, grab })) {
+    for (const [name, button] of Object.entries({ punch, kick, dodge, grab })) {
       button.addEventListener('pointerdown', (e) => { e.preventDefault(); this.actions[name] = true; });
       button.addEventListener('click', (e) => { if (e.detail === 0) this.actions[name] = true; });
     }

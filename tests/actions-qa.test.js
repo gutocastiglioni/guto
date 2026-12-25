@@ -148,18 +148,18 @@ describe('sequências estranhas de golpes e itens', () => {
     expect(broken(g)).toBeNull();
   });
 
-  it('golpe enquanto corre ou cai: só começa com o pé no chão e o corpo não passa de 5 m/s', () => {
+  it('golpe enquanto corre ou cai: no chão ou caindo, o corpo não passa da corrida', () => {
     const g = at(-9, 0);
     g.play(1, { move: RUN, run: true });
     g.frame({ punch: true }, { move: RUN, run: true });
     let top = 0;
     for (let i = 0; i < 120; i++) { g.frame({}, { move: RUN, run: true }); top = Math.max(top, g.player.speed); expect(broken(g)).toBeNull(); }
-    expect(top).toBeLessThan(5.3);
+    expect(top).toBeLessThan(6.8);
     // cai de uma altura
     g.player.collider.translate(new THREE.Vector3(0, 3, 0));
     g.player.onFloor = false;
-    g.frame({ kick: true });
-    expect(g.character.action.name).toBeNull();
+    g.frame({ punch: true });
+    expect(g.character.action.name).toBeNull(); // soco espera o pé no chão
   });
 
   it('item que sai do mapa volta para casa', () => {

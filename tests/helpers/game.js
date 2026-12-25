@@ -10,6 +10,7 @@ import { PlayerController, crampedAt } from '../../src/player/controller.js';
 import { Character } from '../../src/player/character.js';
 import { Items } from '../../src/player/items.js';
 import { Interaction } from '../../src/player/interaction.js';
+import { floorAt } from '../../src/combat/arena.js';
 import { clips } from './clips.js';
 
 /** Colisão do beco, como no jogo. */
@@ -48,7 +49,7 @@ export class Game {
     this.octree = octree;
     this.player = new PlayerController(octree, new THREE.Vector3(x, groundAt(x, z) + 0.05, z), facing);
     this.character = new Character(skeleton(), clips);
-    this.character.ground = groundAt;
+    this.character.ground = floorAt;
     this.items = new Items(octree, ALLEY);
     this.interaction = new Interaction({ player: this.player, character: this.character, items: this.items, octree });
   }
@@ -60,6 +61,7 @@ export class Game {
     this.items.step(dt);
     character.root.position.copy(player.feet);
     character.root.rotation.y = player.facing;
+    character.guard.course = player.course;
     character.holding = Boolean(interaction.held);
     character.cramped = player.speed < 0.1 && crampedAt(this.octree, player.feet);
     character.animate(dt, player.speed, player.onFloor, player.velocity.y);

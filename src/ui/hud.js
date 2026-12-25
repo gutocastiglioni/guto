@@ -8,7 +8,7 @@ export function createHud() {
   const playBtn = $('play');
   const resetBtn = $('reset');
   const status = $('status');
-  const touch = { stick: $('stick'), knob: $('knob'), jump: $('btnJump'), run: $('btnRun'), punch: $('btnPunch'), kick: $('btnKick'), grab: $('btnGrab') };
+  const touch = { stick: $('stick'), knob: $('knob'), jump: $('btnJump'), run: $('btnRun'), punch: $('btnPunch'), kick: $('btnKick'), dodge: $('btnDodge'), grab: $('btnGrab') };
   const prompt = $('prompt');
   let offered = '';
   const title = $('title'), sub = $('sub');

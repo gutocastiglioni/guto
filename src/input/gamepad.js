@@ -1,7 +1,7 @@
 /**
  * Controle físico (Xbox, PlayStation e afins) pela Gamepad API, no mapeamento padrão do navegador.
  * Analógico esquerdo/direcional anda, direito gira a câmera, A pula, X soca, B chuta, LB pega/solta,
- * RT/RB corre, Start pausa, Y volta ao início.
+ * RB esquiva, RT corre, Start pausa, Y volta ao início.
  */
 
 export const DEADZONE = 0.18;
@@ -9,7 +9,7 @@ export const DEADZONE = 0.18;
 /** Leitura de quando não há controle ligado. */
 export const IDLE = Object.freeze({
   connected: false, ax: 0, ay: 0, lx: 0, ly: 0, run: false,
-  pressed: Object.freeze({ jump: false, start: false, reset: false, punch: false, kick: false, grab: false }),
+  pressed: Object.freeze({ jump: false, start: false, reset: false, punch: false, kick: false, grab: false, dodge: false }),
 });
 
 /**
@@ -28,7 +28,7 @@ export function deadzone(x, y) {
 /**
  * Traduz o estado cru de um controle.
  * @param {{axes: number[], buttons: {pressed: boolean}[]}} pad
- * @returns {{ax:number, ay:number, lx:number, ly:number, run:boolean, held:Record<'jump'|'start'|'reset'|'punch'|'kick'|'grab', boolean>}}
+ * @returns {{ax:number, ay:number, lx:number, ly:number, run:boolean, held:Record<'jump'|'start'|'reset'|'punch'|'kick'|'grab'|'dodge', boolean>}}
  *   ax/ay andam (+1 = direita/frente); lx/ly giram a câmera (+1 = direita/baixo)
  */
 export function readPad(pad) {
@@ -41,8 +41,8 @@ export function readPad(pad) {
   }
   const [lx, ly] = deadzone(axis(2), axis(3));
   return {
-    ax, ay, lx, ly, run: down(7) || down(5),
-    held: { jump: down(0), start: down(9), reset: down(3), punch: down(2), kick: down(1), grab: down(4) },
+    ax, ay, lx, ly, run: down(7),
+    held: { jump: down(0), start: down(9), reset: down(3), punch: down(2), kick: down(1), grab: down(4), dodge: down(5) },
   };
 }
 

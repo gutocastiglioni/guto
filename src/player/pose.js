@@ -14,7 +14,7 @@ export function createGait() {
   return {
     time: 0, phase: 0, blend: 0, run: 0, air: 0, airTime: 0, vy: 0,
     speed: 0, lean: 0, turn: 0, fall: 0, landing: 0, crouch: 0,
-    idle: 0, cramped: false, busy: false, holding: false, grip: 0, fist: 0, gesture: null, gestureTime: 0, gestureWeight: 0,
+    idle: 0, cramped: false, busy: false, back: false, holding: false, grip: 0, fist: 0, gesture: null, gestureTime: 0, gestureWeight: 0,
     hair: { x: 0, v: 0 }, sway: { x: 0, v: 0 }, hem: { x: 0, v: 0 },
   };
 }
@@ -63,14 +63,14 @@ export function stepGait(g, dt, speed, grounded, vy, size = 1, turnRate = 0) {
   // devagar o passo encurta e também desacelera, como numa pessoa
   const reach = Math.min(1, speed / 1.4) ** 0.4;
   g.blend = ease(g.blend, reach, reach > g.blend ? 16 : 8, dt);
-  g.run = ease(g.run, clamp((speed - 2) / 2.6, 0, 1), 6, dt);
+  g.run = ease(g.run, clamp((speed - 1.7) / 2.3, 0, 1), 9, dt);
   // inércia: inclina para a frente ao arrancar, para trás ao frear e para dentro nas curvas
   g.lean = ease(g.lean, clamp(((speed - g.speed) / dt) * 1.4, -7, 9), 7, dt);
   g.speed = speed;
   g.turn = ease(g.turn, clamp(turnRate, -8, 8), 9, dt);
   // um ciclo (dois passos) cobre a distância que os pés percorrem no chão: passada curta quando devagar
   const stride = WALK.length * Math.max(0.3, reach) * (1 - g.run) + RUN.length * g.run;
-  g.phase += (speed / (stride * size)) * Math.PI * 2 * dt;
+  g.phase += (speed / (stride * size)) * Math.PI * 2 * dt * (g.back ? -1 : 1); // recuando, a passada anda para trás
   g.vy = vy;
 
   g.grip = ease(g.grip, g.holding ? 1 : 0, 14, dt);
@@ -137,7 +137,7 @@ function trunk(pose, g) {
   pose.add('head', 'x', -3 * g.air);
 }
 
-/** Mãos fechadas: a direita em volta do item, as duas em punho no soco (`fist` = quanto do soco está aplicado). */
+/** Mãos fechadas: a direita em volta do item, as duas em punho na briga (`fist` = quanto). */
 function grip(pose, g) {
   for (const [tag, s] of SIDES) {
     const item = tag === 'R' ? g.grip : 0;
@@ -145,7 +145,6 @@ function grip(pose, g) {
     for (const finger of FINGER_NAMES) for (const i of [1, 2, 3]) pose.add(`${finger}_0${i}_${tag}`, 'z', -(34 * item + 66 * fist) * s);
     [20, 25, 35].forEach((degrees, i) => pose.add(`thumb_0${i + 1}_${tag}`, 'y', degrees * fist * s));
   }
-  pose.add('upperarm_L', 'x', -16 * g.fist); // o clipe soca na barriga: sobe para o peito
 }
 
 /** Inclinação ao arrancar e frear, e o corpo entrando na curva. */

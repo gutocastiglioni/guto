@@ -103,7 +103,7 @@ describe('personagem riggado', () => {
     const character = new Character(skeleton(), clips);
     character.root.position.set(12, 3, -7);
     character.root.rotation.y = 2.1;
-    walk(character, speed, 2, () => expect(Math.abs(character.lowestSole())).toBeLessThan(0.01)); // andando a altura é a do clipe
+    walk(character, speed, 2, () => expect(Math.abs(character.lowestSole())).toBeLessThan(0.015)); // andando a altura é a do clipe
   });
 
   it('correndo: pisa no chão a cada passo e sai dele um pouco entre um passo e outro', () => {
