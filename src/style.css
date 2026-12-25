@@ -69,7 +69,7 @@ body:not(.playing) :is(#fight, #boss, #banner, #go, #pain) { display: none; }
 }
 #hint[hidden] { display: none; }
 #prompt {
-  position: fixed; bottom: max(28px, env(safe-area-inset-bottom)); left: 0; right: 0; margin: 0 auto; width: max-content; z-index: 2;
+  position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 0; right: 0; margin: 0 auto; width: max-content; z-index: 2;
   pointer-events: none; padding: 8px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.55); font-size: 14px;
 }
 #prompt[hidden], body.touch #prompt, body:not(.playing) #prompt { display: none; }
@@ -179,7 +179,10 @@ body.touch .keys { display: none; }
 
 /* avisos da briga abaixo dos painéis de cima (HP, combo e chefe) */
 @media (max-width: 1000px) { body #hint, body.touch #hint { top: 196px; } }
-@media (max-height: 520px) { #banner, #go { top: 112px; } }
+@media (max-height: 520px) {
+  #banner, #go { top: 112px; }
+  body.touch #go { right: calc(max(24px, env(safe-area-inset-right)) + 76px); } /* ao lado do Esquivar */
+}
 @media (max-width: 640px) {
   #banner, #go { top: 208px; }
   body #hint, body.touch #hint { top: 296px; }

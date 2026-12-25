@@ -6,6 +6,7 @@ Uso: blender -b personagem.blend -P anim.py -- <pasta_do_personagem> andar=walk 
 Opções: `golpe` = movimento único (o deslocamento do quadril fica como está no clipe; sem ela o clipe é um ciclo e
 o avanço sai); `de`/`ate` = trecho aproveitado (quadros); `giro` = graus para virar o clipe para a frente do corpo;
 `espelho` = troca esquerda e direita; `deita` = o corpo termina no chão: a altura vai da sola às costas.
+`levanta=<quadro caído>` (sem arquivo) = clipe montado por levantar.py, do quadro dado de `desmaio` até a `guarda`.
 """
 import math
 import os
@@ -13,6 +14,9 @@ import sys
 
 import bpy
 from mathutils import Matrix, Quaternion, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from levantar import rise  # noqa: E402 (o Blender não põe a pasta do script no caminho)
 
 folder, *clips = sys.argv[sys.argv.index('--') + 1:]
 # Tripo olha para +X; o personagem olha para -Y
@@ -37,6 +41,9 @@ rig = bpy.data.objects['esqueleto']
 rig.animation_data_clear()
 order = [b.name for b in rig.data.bones]  # pais antes dos filhos
 rest = {b.name: b.matrix_local.to_3x3() for b in rig.data.bones}
+
+
+kept = {}  # clipes já gravados: giros e altura do quadril por quadro
 
 
 def mirrored(turned, move):
@@ -77,6 +84,16 @@ def transfer(name, file, once=False, first=None, last=None, yaw=0, mirror=False,
                   for m, t in BONES.items()}
         frame = (turned, aim @ TURN @ (source.pose.bones['Hip'].head - hip_rest) * SCALE)
         frames.append(mirrored(*frame) if mirror else frame)
+    borrowed = source.animation_data.action
+    write(name, frames, once, lies)
+    for o in added:
+        bpy.data.objects.remove(o)
+    bpy.data.actions.remove(borrowed)
+    return len(frames) - 1
+
+
+def write(name, frames, once, lies=False, settled=False):
+    """Grava os quadros (giros por osso, deslocamento do quadril) como ação de `rig`. `settled` = a altura já está certa."""
     # o avanço sai do clipe: quem leva o corpo é o jogo
     span = len(frames) - 1
     start, end = frames[0][1], frames[-1][1]
@@ -114,7 +131,7 @@ def transfer(name, file, once=False, first=None, last=None, yaw=0, mirror=False,
     # um único ajuste de altura para o clipe inteiro: nada de empurrar o corpo a cada quadro
     heights = sorted(pose(i, 0) for i in range(len(frames)))
     lift = ANKLE - heights[len(heights) // 10]
-    lifts = [lift] * len(frames)
+    lifts = [0 if settled else lift] * len(frames)
     if lies:  # de pé vale a sola; deitado, as costas; no meio, conforme o quadril desce
         standing = ANKLE - pose(0, 0)
         pose(len(frames) - 1, 0)
@@ -137,12 +154,8 @@ def transfer(name, file, once=False, first=None, last=None, yaw=0, mirror=False,
         rig.pose.bones['hips'].keyframe_insert('location', frame=i)
         track.append({b: rig.pose.bones[b].head.copy()
                       for b in ('hips', 'foot_L', 'foot_R', 'toe_L', 'toe_R', 'head', 'hand_L', 'hand_R')})
-    (report_once if once else report)(name, track, lift, drift)
-    borrowed = source.animation_data.action
-    for o in added:
-        bpy.data.objects.remove(o)
-    bpy.data.actions.remove(borrowed)
-    return span
+    (report_once if once else report)(name, track, lifts[0], drift)
+    kept[name] = [(turned, move.z + up) for (turned, move), up in zip(frames, lifts)]
 
 
 def close_loop(frames, drift):
@@ -186,6 +199,11 @@ def report_once(name, track, lift, _):
 spans = []
 for clip in clips:
     name, _, file = clip.partition('=')
+    if name == 'levanta':
+        frames = rise(rig, order, kept['desmaio'][int(file)], kept['guarda'][0], 0.03)
+        write(name, frames, once=True, settled=True)
+        spans.append(len(frames) - 1)
+        continue
     file, *options = file.split(',')
     given = dict(o.partition('=')[::2] for o in options)
     number = {k: int(v) for k, v in given.items() if v}

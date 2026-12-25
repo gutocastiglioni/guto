@@ -13,6 +13,7 @@ const COMBO_TIME = 2.4; // s para emendar o próximo golpe
 /** s sem levar outro golpe, por reação; no arremesso cobre a queda, a levantada e um respiro. */
 const SAFE = { light: 0.7, stagger: 0.95, launch: 2.6, faint: 9 };
 const DODGED = 0.34; // s em que a esquiva não leva golpe
+const DODGE_AGAIN = 0.8; // s até outra esquiva voltar a proteger
 const POISE = { hits: 3, seconds: 3 }; // o terceiro golpe seguido, sem revidar, derruba
 const FOCUS = { near: 4.2, swap: 0.7 }; // de quem o Guto fica de frente (m) e quanto outro tem de estar mais perto para trocar
 const FALL = 3.2; // s do desmaio até o cartão de fim de jogo
@@ -49,7 +50,11 @@ export class Combat {
     this.enemies = [];
     this.tags = new Map();
     interaction.onStrike = (name, point, first) => this.swing(name, point, first);
-    interaction.onDodge = () => { this.safe = Math.max(this.safe, DODGED); };
+    interaction.onDodge = () => {
+      if (this.dodged > 0) return; // esquiva emendada desloca, mas não protege: sem isto ele ficaria imune
+      this.dodged = DODGE_AGAIN;
+      this.safe = Math.max(this.safe, DODGED);
+    };
     this.reset();
   }
 
@@ -65,7 +70,7 @@ export class Combat {
     for (const enemy of [...this.enemies]) this.remove(enemy);
     this.shots.clear();
     this.sparks.clear();
-    Object.assign(this, { hp: PLAYER_HP, score: 0, combo: 0, comboTime: 0, safe: 0, zone: 0, group: -1, helped: false, pause: 0.9, freeze: 0, state: 'fight', over: 0, beaten: 0, calm: 0 });
+    Object.assign(this, { hp: PLAYER_HP, score: 0, combo: 0, comboTime: 0, safe: 0, dodged: 0, zone: 0, group: -1, helped: false, pause: 0.9, freeze: 0, state: 'fight', over: 0, beaten: 0, calm: 0 });
     this.struck = new Set();
     this.aimed = null;
     this.focus = null; // robô de quem o Guto fica de frente
@@ -90,10 +95,14 @@ export class Combat {
   update(dt, real = dt) {
     this.freeze = Math.max(0, this.freeze - real);
     this.safe = Math.max(0, this.safe - dt);
+    this.dodged = Math.max(0, this.dodged - dt);
     if (this.combo && (this.comboTime -= dt) <= 0) this.combo = 0;
     const { feet } = this.player;
     if (this.state === 'fight') this.stage(dt, feet);
-    else if (this.over > 0 && (this.over -= real) <= 0) this.notify(this.state, { score: this.score });
+    else if (this.over > 0) { // o cartão espera o Guto pousar
+      this.over = Math.max(this.over - real, this.character.action.aloft ? 0.01 : 0);
+      if (!this.over) this.notify(this.state, { score: this.score });
+    }
     if ((this.calm -= dt) <= 0) this.beaten = 0;
     this.aim(dt, feet);
     this.face(feet);

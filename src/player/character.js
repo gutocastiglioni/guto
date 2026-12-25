@@ -13,6 +13,8 @@ const MODEL_HEIGHT = 1.75;
 const AXIS = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 // pontos da sola na pose T, lado esquerdo (osso, x, z): calcanhar, planta e bico
 const SOLE = [['foot', 0.121, -0.1], ['toe', 0.142, 0.062], ['toe', 0.15, 0.14]];
+// a beirada do tênis: na briga o pé pisa torto e é ela que encosta primeiro
+const EDGE = [['foot', 0.085, -0.13], ['foot', 0.155, -0.13], ['toe', 0.098, 0.062], ['toe', 0.212, 0.062], ['toe', 0.14, 0.15], ['toe', 0.185, 0.14]];
 
 /**
  * Personagem riggado em escala real (2 m), olhando para +z, animado pelos ossos.
@@ -44,10 +46,12 @@ export class Character {
         parentInverse: node.parent.getWorldQuaternion(new THREE.Quaternion()).invert(),
       });
     });
-    this.sole = [['L', 1], ['R', -1]].flatMap(([tag, s]) => SOLE.map(([name, x, z]) => {
+    const points = (list) => [['L', 1], ['R', -1]].flatMap(([tag, s]) => list.map(([name, x, z]) => {
       const node = this.bones.get(`${name}_${tag}`).node;
       return { tag, node, point: node.worldToLocal(new THREE.Vector3(x * s, 0, z).multiplyScalar(this.size)) };
     }));
+    this.sole = points(SOLE);
+    this.edge = points(EDGE);
     const cycle = (name) => new Clip(clips.find((clip) => clip.name === name), this.bones);
     this.walk = cycle('andar');
     this.run = cycle('correr');
@@ -108,7 +112,7 @@ export class Character {
   lowestSole() {
     this.root.updateWorldMatrix(true, true);
     let low = Infinity;
-    for (const { node, point } of this.sole) {
+    for (const { node, point } of this.guard.weight ? this.edge : this.sole) {
       low = Math.min(low, node.localToWorld(this.scratch.copy(point)).y - this.root.position.y);
     }
     return low;
@@ -122,7 +126,7 @@ export class Character {
     const base = this.root.position.y;
     for (const tag of ['L', 'R']) {
       let shift = -Infinity; // quanto subir (ou descer) para o ponto mais fundo da sola tocar o piso
-      for (const { node, point, tag: side } of this.sole) {
+      for (const { node, point, tag: side } of this.edge) {
         if (side !== tag) continue;
         const { x, y, z } = node.localToWorld(this.scratch.copy(point));
         const height = y - base;

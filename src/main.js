@@ -11,6 +11,7 @@ import { Interaction } from './player/interaction.js';
 import { headingToYaw, moveVector } from './player/math.js';
 import { Input } from './input/input.js';
 import { createHud } from './ui/hud.js';
+import { floorAt } from './combat/arena.js';
 import { Combat } from './combat/combat.js';
 import { createCombatHud } from './ui/combatHud.js';
 import { createScoreBoard } from './ui/scoreBoard.js';
@@ -80,7 +81,7 @@ async function start() {
     return;
   }
   scene.add(character.root);
-  character.ground = groundAt;
+  character.ground = floorAt;
   const player = new PlayerController(octree, spawn, yaw + Math.PI);
   const rig = new CameraRig(camera, [octree, opaque], yaw);
   const input = new Input(renderer.domElement, hud.touch);

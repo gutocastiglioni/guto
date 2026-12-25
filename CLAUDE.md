@@ -7,7 +7,7 @@ Beat 'em up web em 3ª pessoa contra robôs que parodiam IAs famosas, num beco d
 - Vite + three.js (JavaScript puro, sem backend, sem banco, sem login, sem dados pessoais).
 - Física: `Octree` + `Capsule` de `three/examples/jsm/math` (colisores simples separados do visual).
 - Cenário procedural (texturas em canvas). Assets: o personagem riggado em `models/personagem/personagem.glb`
-  e as animações prontas dele em `animacoes.glb` (Tripo, passadas para o esqueleto por `tools/anim.py`)
+  e as animações prontas dele em `animacoes.glb` (Tripo, passadas para o esqueleto por `tools/anim.py`; a levantada é de `tools/levantar.py`)
   (refazer com `bash models/personagem/tools/gerar.sh`; conferir poses em `/models/personagem/ver.html`).
 
 ## Mapa do código

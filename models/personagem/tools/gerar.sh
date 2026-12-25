@@ -29,5 +29,5 @@ step personagem.blend anim.py "$ROOT" andar=walk correr=run,de=5,ate=20 pegar=pi
   chute=front_kick_01,golpe,de=8,ate=44,giro=-85 giratorio=front_kick_02,golpe,de=8,ate=33 \
   circular=giratorio,golpe,de=8,ate=42,giro=-38 esquiva=esquiva,golpe,de=3,ate=28 \
   esquiva_d=esquiva,golpe,de=3,ate=28,espelho dano=hit_to_body_01,golpe,de=2,ate=28 \
-  dano_d=hit_to_body_01,golpe,de=2,ate=28,espelho cambaleia=queda,golpe,de=3,ate=30 desmaio=desmaio,golpe,de=10,ate=66,deita
+  dano_d=hit_to_body_01,golpe,de=2,ate=28,espelho cambaleia=queda,golpe,de=3,ate=30 desmaio=desmaio,golpe,de=10,ate=66,deita levanta=44
 ls -l personagem.glb animacoes.glb personagem.blend

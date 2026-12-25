@@ -10,8 +10,7 @@ const FADE_IN = 0.06; // s: golpe tem de sair na hora do botão
 const FADE_OUT = 0.18;
 
 /**
- * `clip` = clipe do GLB (padrão: o próprio nome) e `from`/`to` = trecho dele em quadros (de trás para a frente se
- * `to` < `from`); `rate` = velocidade em relação ao clipe. Os outros quadros contam desde o começo do trecho:
+ * `clip` = clipe do GLB (padrão: o próprio nome) e `from`/`to` = trecho dele em quadros; `rate` = velocidade em relação ao clipe. Os outros quadros contam desde o começo do trecho:
  * `strike` = osso que bate e `hit` = quando ele vai ao alvo; `chain` = a partir de quando outro movimento (ou o
  * direcional) pode cortar este; `grab` = a mão fecha no item, com `bend` graus a mais de tronco para um corpo de 2 m
  * chegar ao chão. `travels` = o passo do clipe move o corpo físico; `fade` = segundos de entrada; `down` = caído;
@@ -23,7 +22,7 @@ export const ACTIONS = {
   gancho: { clip: 'sequencia', from: 0, to: 21, rate: 2.3, strike: 'middle_01_L', hit: [4, 13], chain: 16, travels: true },
   chute: { rate: 2.6, strike: 'toe_R', hit: [1, 16], chain: 21, travels: true },
   circular: { rate: 2.4, strike: 'toe_R', hit: [5, 14], chain: 21, travels: true },
-  giratorio: { rate: 2.5, strike: 'toe_R', hit: [8, 17], chain: 20, travels: true },
+  giratorio: { rate: 2.5, strike: 'toe_R', hit: [8, 17], chain: 20, travels: true, fade: 0.13 },
   voadora: { clip: 'chute', from: 4, to: 14, rate: 2.2, strike: 'toe_R', hit: [3, 10], travels: true, flies: true },
   esquiva: { rate: 2.4, chain: 14 },
   esquiva_d: { rate: 2.4, chain: 14 },
@@ -31,7 +30,7 @@ export const ACTIONS = {
   dano_d: { rate: 1.8, chain: 11 },
   cambaleia: { rate: 1.9, chain: 19, travels: true },
   queda: { clip: 'desmaio', from: 5, to: 44, rate: 1.7, travels: true, down: true, next: 'levanta', rest: 0.12 },
-  levanta: { clip: 'desmaio', from: 44, to: 3, rate: 2.4, chain: 32, travels: true, down: true, fade: 0 },
+  levanta: { rate: 2.4, chain: 32, travels: true, down: true, fade: 0 },
   desmaio: { rate: 1.3, travels: true, down: true, holds: true },
   pegar: { rate: 1.9, grab: 25, bend: 13, fade: 0.12 },
 };
@@ -74,7 +73,7 @@ export class ActionPlayer {
     this.stop();
     const { from = 0, to = Math.round(this.clips[name].duration * FPS) } = ACTIONS[name];
     this.name = name;
-    this.end = Math.abs(to - from);
+    this.end = to - from;
     this.before = before;
     this.clips[name].travel(this.time, this.moved);
     return true;
@@ -93,7 +92,7 @@ export class ActionPlayer {
   /** Segundo do clipe em que o movimento está. */
   get time() {
     const { from = 0, to = Infinity } = ACTIONS[this.name];
-    return (from + (to < from ? -this.frame : Math.min(this.frame, to - from))) / FPS;
+    return (from + Math.min(this.frame, to - from)) / FPS;
   }
 
   /** Outro movimento pode começar agora? */

@@ -21,7 +21,7 @@ Tela única. Sem rede e sem cadastro; só o placar (3 iniciais e pontos) fica gr
   - o soco acerta em até 0,2 s do botão e o chute em até 0,25 s; o golpe seguinte sai a cada ~0,3 s;
   - soco-soco-soco = esquerda, direita, gancho; soco e chute = circular; chute-chute = giratório; chute correndo ou no pulo = voadora (~3 m);
   - o golpe investe até o robô para onde o direcional aponta;
-  - esquiva (Q, RB, botão na tela): ~1,6 m para onde o direcional aponta (parado, recua), 0,34 s sem levar golpe, corta o fim do golpe;
+  - esquiva (Q, RB, botão na tela): ~1,6 m para onde o direcional aponta (parado, recua), 0,34 s sem levar golpe (volta a proteger 0,8 s depois), corta o fim do golpe;
   - robô a menos de 4,2 m: guarda levantada, de frente para ele, andando de lado e para trás;
   - dano: robô comum e tiro sacodem, cão faz cambalear, Grokão, chefe e o terceiro golpe seguido arremessam (cai, levanta, não apanha caído);
     HP zerado desmaia antes do cartão; arremessado larga o item da mão e não entra na parede.

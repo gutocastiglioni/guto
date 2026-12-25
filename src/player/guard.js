@@ -2,7 +2,8 @@
 const TAU = Math.PI * 2;
 const BEAT = 1.1; // balanços por segundo
 const BACK = [1.75, 1.4]; // rad: acima do primeiro a passada anda para trás; abaixo do segundo, volta para a frente
-const TWIST = 57.3 * 0.8; // quanto do desvio as pernas acompanham (graus por rad)
+const TWIST = 57.3 * 0.95; // quanto do desvio as pernas acompanham (graus por rad)
+const HIPS = 0.6; // parte desse giro que é do quadril; o resto é das coxas
 
 const ease = (from, to, rate, dt) => from + (to - from) * (1 - Math.exp(-rate * dt));
 
@@ -38,7 +39,8 @@ export class Guard {
     this.clip.apply(at, this.weight * (1 - moving));
     this.clip.applyArms(at, this.weight);
     const degrees = this.twist * TWIST * this.weight * moving;
-    body.turn('hips', 'y', degrees);
-    for (const bone of ['spine_01', 'spine_02', 'spine_03']) body.turn(bone, 'y', -degrees / 3);
+    body.turn('hips', 'y', degrees * HIPS);
+    for (const bone of ['thigh_L', 'thigh_R']) body.turn(bone, 'y', degrees * (1 - HIPS));
+    for (const bone of ['spine_01', 'spine_02', 'spine_03']) body.turn(bone, 'y', (-degrees * HIPS) / 3);
   }
 }

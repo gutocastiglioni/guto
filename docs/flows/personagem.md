@@ -25,7 +25,7 @@ Parado (respira e pisca) · andando · correndo · no ar (pulo ou queda).
 - Itens (bola, garrafa, pedra): a até 1,7 m aparece o convite; ele anda até o item, abaixa e a mão fecha nele. Mexer no direcional
   desiste. Com item na mão não há gestos parado. "Voltar ao início" devolve os itens ao lugar.
 - Câmera: uma esfera de 0,18 m anda da cabeça até a posição pedida e para antes de encostar em parede, muro, telha, beiral ou poste
-  (física + peças visíveis de `cameraScenery.js`).
+  (física + peças visíveis de `cameraScenery.js`). Com ele caído, recua e mira o chão; sem espaço atrás, sobe até vê-lo inteiro.
 - Um quadro solto fora do chão (degrau) não vira pose de pulo; um pulo vira.
 - Animação (`tests/animation.test.js`): parado respira, troca o pé de apoio, olha em volta, pisca, muda a
   expressão e, após 4 s (e sem parede a menos de 0,62 m), faz um gesto por vez (cabelo, ombros, pulso, barba, olhar para trás, espreguiçar, nuca);

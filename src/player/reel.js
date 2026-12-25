@@ -10,7 +10,7 @@ const KINDS = {
   faint: { clips: ['desmaio'], push: 1.5 },
 };
 const TURN = 0.18; // s virando para quem bateu
-const PARTS = [['head', 0.17], ['foot_L', 0.1], ['foot_R', 0.1]]; // o que não pode entrar na parede ao cair (osso, raio)
+const PARTS = [['head', 0.24], ['foot_L', 0.1], ['foot_R', 0.1], ['middle_01_L', 0.09], ['middle_01_R', 0.09], ['forearm_L', 0.09], ['forearm_R', 0.09]]; // o que não pode entrar na parede ao cair (osso, raio)
 
 export class Reel {
   /** @param {{player: object, character: object, octree: object}} parts */
@@ -40,7 +40,7 @@ export class Reel {
     this.turning = TURN;
   }
 
-  /** Um quadro: vira para quem bateu e mantém cabeça e pés fora das paredes enquanto cai. */
+  /** Um quadro: vira para quem bateu e mantém cabeça, braços e pés fora das paredes enquanto cai. */
   update(dt) {
     const { player, character: { action, bones, root }, octree, probe } = this;
     if (this.turning > 0) {
